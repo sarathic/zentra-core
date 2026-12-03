@@ -1,0 +1,16 @@
+---
+description: ZENTRA core engineering, architecture, and security rules
+globs: ["**/*"]
+alwaysApply: true
+---
+
+# ZENTRA Core Rules
+
+1. Read `AGENTS.md` and `docs/decisions/README.md` before modifying architecture or package boundaries.
+2. Enforce TypeScript strict mode across all packages (`noExplicitAny`).
+3. Validate all external boundaries, SDK manifests, and AI tool inputs/outputs with Zod schemas.
+4. Never trust browser-supplied identity, tenant, or role claims; host app authorization is authoritative.
+5. Never expose raw SQL, shell, or unrestricted HTTP/browser execution to the product AI agent.
+6. Every write action must pass schema validation, tenant/user authorization, risk policy (`R0–R3`), confirmation where required, idempotency, and audit logging.
+7. Never commit secrets, real keys, or customer data. Keep `.env.example` placeholder-only.
+8. Add positive, negative, and permission-denial tests for all behavior changes.

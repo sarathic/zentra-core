@@ -1,0 +1,207 @@
+import { type ToolManifest } from "@zentra/manifest";
+
+export interface JsonSchemaProperty {
+  type?: "string" | "number" | "integer" | "boolean";
+  minLength?: number;
+  maxLength?: number;
+  enum?: string[];
+}
+
+export interface ObjectInputSchema {
+  type?: string;
+  properties?: Record<string, JsonSchemaProperty>;
+  required?: string[];
+  additionalProperties?: boolean;
+}
+
+export interface ValidationResult {
+  valid: boolean;
+  errors: string[];
+}
+
+/**
+ * Validates tool arguments at runtime against the tool's declared JSON inputSchema.
+ * Defaults to strict `additionalProperties: false` unless explicitly enabled.
+ */
+export function validateToolArguments(
+  inputSchema: Record<string, unknown>,
+  rawArgs: unknown,
+): ValidationResult {
+  if (rawArgs === null || typeof rawArgs !== "object" || Array.isArray(rawArgs)) {
+    return { valid: false, errors: ["Arguments must be a JSON object"] };
+  }
+
+  const schema = inputSchema as ObjectInputSchema;
+  const args = rawArgs as Record<string, unknown>;
+  const errors: string[] = [];
+  const props = schema.properties ?? {};
+  const required = schema.required ?? [];
+  const allowExtra = schema.additionalProperties === true;
+
+  for (const reqKey of required) {
+    if (!(reqKey in args) || args[reqKey] === undefined) {
+      errors.push(`Missing required argument: ${reqKey}`);
+    }
+  }
+
+  for (const [key, val] of Object.entries(args)) {
+    const prop = props[key];
+    if (!prop) {
+      if (!allowExtra) {
+        errors.push(`Unexpected argument: ${key}`);
+      }
+      continue;
+    }
+
+    if (prop.type === "string") {
+      if (typeof val !== "string") {
+        errors.push(`Argument '${key}' must be a string`);
+        continue;
+      }
+      if (prop.minLength !== undefined && val.length < prop.minLength) {
+        errors.push(`Argument '${key}' must be at least ${prop.minLength} chars`);
+      }
+      if (prop.maxLength !== undefined && val.length > prop.maxLength) {
+        errors.push(`Argument '${key}' exceeds maxLength ${prop.maxLength}`);
+      }
+      if (prop.enum && !prop.enum.includes(val)) {
+        errors.push(`Argument '${key}' must be one of: ${prop.enum.join(", ")}`);
+      }
+    } else if (prop.type === "number" || prop.type === "integer") {
+      if (typeof val !== "number" || Number.isNaN(val)) {
+        errors.push(`Argument '${key}' must be a number`);
+      } else if (prop.type === "integer" && !Number.isInteger(val)) {
+        errors.push(`Argument '${key}' must be an integer`);
+      }
+    } else if (prop.type === "boolean") {
+      if (typeof val !== "boolean") {
+        errors.push(`Argument '${key}' must be a boolean`);
+      }
+    }
+  }
+
+  return { valid: errors.length === 0, errors };
+}
+
+export const CRM_REFERENCE_TOOLS: ToolManifest[] = [
+  {
+    name: "customer.search",
+    version: "1.0.0",
+    description: "Search customers the signed-in user is authorized to view",
+    target: "server",
+    riskLevel: "R0",
+    requiresConfirmation: false,
+    requiredPermissions: ["customer.read"],
+    inputSchema: {
+      type: "object",
+      properties: {
+        query: { type: "string", minLength: 1, maxLength: 100 },
+      },
+      required: ["query"],
+      additionalProperties: false,
+    },
+    outputSchema: { type: "object" },
+    timeoutMs: 10000,
+  },
+  {
+    name: "invoice.search",
+    version: "1.0.0",
+    description: "Search invoices (supports overdue status filter)",
+    target: "server",
+    riskLevel: "R0",
+    requiresConfirmation: false,
+    requiredPermissions: ["invoice.read"],
+    inputSchema: {
+      type: "object",
+      properties: {
+        status: { type: "string", enum: ["all", "open", "overdue", "paid"] },
+      },
+      required: ["status"],
+      additionalProperties: false,
+    },
+    outputSchema: { type: "object" },
+    timeoutMs: 10000,
+  },
+  {
+    name: "customer.update",
+    version: "1.0.0",
+    description: "Update a customer's phone number or billing address",
+    target: "server",
+    riskLevel: "R2",
+    requiresConfirmation: true,
+    requiredPermissions: ["customer.write"],
+    inputSchema: {
+      type: "object",
+      properties: {
+        customerId: { type: "string", minLength: 1, maxLength: 64 },
+        phone: { type: "string", minLength: 4, maxLength: 32 },
+      },
+      required: ["customerId", "phone"],
+      additionalProperties: false,
+    },
+    outputSchema: { type: "object" },
+    timeoutMs: 10000,
+  },
+];
+
+export const HRMS_REFERENCE_TOOLS: ToolManifest[] = [
+  {
+    name: "employee.get_attendance",
+    version: "1.0.0",
+    description: "Retrieve monthly attendance records for the signed-in employee",
+    target: "server",
+    riskLevel: "R0",
+    requiresConfirmation: false,
+    requiredPermissions: ["attendance.read"],
+    inputSchema: {
+      type: "object",
+      properties: {
+        month: { type: "string", minLength: 4, maxLength: 20 },
+      },
+      required: ["month"],
+      additionalProperties: false,
+    },
+    outputSchema: { type: "object" },
+    timeoutMs: 10000,
+  },
+  {
+    name: "leave.submit",
+    version: "1.0.0",
+    description: "Submit a leave request for the signed-in employee",
+    target: "server",
+    riskLevel: "R1",
+    requiresConfirmation: false,
+    requiredPermissions: ["leave.submit"],
+    inputSchema: {
+      type: "object",
+      properties: {
+        startDate: { type: "string", minLength: 8, maxLength: 20 },
+        endDate: { type: "string", minLength: 8, maxLength: 20 },
+        reason: { type: "string", minLength: 2, maxLength: 200 },
+      },
+      required: ["startDate", "endDate", "reason"],
+      additionalProperties: false,
+    },
+    outputSchema: { type: "object" },
+    timeoutMs: 10000,
+  },
+  {
+    name: "leave.approve",
+    version: "1.0.0",
+    description: "Approve a pending employee leave request",
+    target: "server",
+    riskLevel: "R2",
+    requiresConfirmation: true,
+    requiredPermissions: ["leave.approve"],
+    inputSchema: {
+      type: "object",
+      properties: {
+        leaveRequestId: { type: "string", minLength: 1, maxLength: 64 },
+      },
+      required: ["leaveRequestId"],
+      additionalProperties: false,
+    },
+    outputSchema: { type: "object" },
+    timeoutMs: 10000,
+  },
+];

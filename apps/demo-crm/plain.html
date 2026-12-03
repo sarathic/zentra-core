@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ZENTRA Plain HTML Harness</title>
+  </head>
+  <body>
+    <main>
+      <h1>Plain HTML Host Application</h1>
+      <p id="route-indicator">Current view: /</p>
+    </main>
+
+    <script type="module">
+      import { Zentra } from "@zentra/sdk";
+
+      const indicator = document.getElementById("route-indicator");
+      const client = Zentra.init({
+        appKey: "acme-crm",
+        environment: "development",
+        publicKey: "pk_dev_acme_crm_demo",
+        apiBaseUrl: "http://localhost:4000",
+        getHostAssertion: async () => {
+          const res = await fetch("/api/zentra-assertion", { method: "POST" });
+          const data = await res.json();
+          return data.hostAssertion;
+        },
+      });
+
+      client
+        .registerApplication({ name: "Plain HTML CRM", version: "1.0.0" })
+        .registerModule({
+          key: "customers",
+          name: "Customers",
+          description: "Manage customer records",
+          glossaryTerms: [],
+          routes: [
+            {
+              key: "customer-list",
+              path: "/customers",
+              label: "Customer Directory",
+              description: "Customer records",
+              requiredPermissions: ["customer.read"],
+            },
+          ],
+        })
+        .registerNavigation({
+          routeKey: "customer-list",
+          open: () => {
+            if (indicator) {
+              indicator.textContent = "Current view: /customers";
+            }
+          },
+        });
+
+      client.mountWidget();
+    </script>
+  </body>
+</html>
