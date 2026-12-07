@@ -1,5 +1,5 @@
 import { type ApplicationManifest } from "@zentra/manifest";
-import { type VerifiedHostContext } from "@zentra/shared-types";
+import { type RiskLevel, type VerifiedHostContext } from "@zentra/shared-types";
 import {
   BUILTIN_MANIFEST_TOOLS,
   executeOpenRoute,
@@ -9,7 +9,11 @@ import {
   type Citation,
   type NavigationAction,
 } from "./tools.js";
-import { type ModelMessage, type ModelProviderAdapter } from "./provider.js";
+import {
+  type ModelMessage,
+  type ModelProviderAdapter,
+  type ProviderToolDefinition,
+} from "./provider.js";
 
 export interface PageContext {
   routePath?: string;
@@ -18,25 +22,64 @@ export interface PageContext {
   recordId?: string;
 }
 
+export interface PendingConfirmationPreview {
+  confirmationId: string;
+  toolName: string;
+  riskLevel: RiskLevel;
+  args: Record<string, unknown>;
+}
+
+export type ExternalToolExecutionResult =
+  | { status: "executed"; data: unknown }
+  | {
+      status: "confirmation_required";
+      confirmationId: string;
+      preview: { toolName: string; riskLevel: RiskLevel; args: Record<string, unknown> };
+    }
+  | { status: "denied"; reason: string };
+
 export interface OrchestratorInput {
   manifest: ApplicationManifest;
   context: VerifiedHostContext;
   userMessage: string;
   history?: Array<{ role: "user" | "assistant"; content: string }>;
   pageContext?: PageContext;
+  knowledgeContext?: string;
+  externalTools?: ProviderToolDefinition[];
+  onExecuteExternalTool?: (
+    toolName: string,
+    args: Record<string, unknown>,
+  ) => Promise<ExternalToolExecutionResult>;
   model?: string;
   maxTurns?: number;
+}
+
+export interface StructuredResultCard {
+  title: string;
+  rows: Array<Record<string, unknown>>;
+}
+
+export interface ReasoningStep {
+  label: string;
+  status: "allowed" | "denied" | "info";
 }
 
 export interface OrchestratorOutput {
   reply: string;
   citations: Citation[];
   navigationActions: NavigationAction[];
+  pendingConfirmations: PendingConfirmationPreview[];
+  structuredResults: StructuredResultCard[];
+  reasoningSteps: ReasoningStep[];
   toolAudits: Array<{ toolName: string; outcome: "allowed" | "denied" }>;
   usage: { inputTokens: number; outputTokens: number };
 }
 
-function buildSystemPrompt(manifest: ApplicationManifest, pageContext?: PageContext): string {
+function buildSystemPrompt(
+  manifest: ApplicationManifest,
+  pageContext?: PageContext,
+  knowledgeContext?: string,
+): string {
   const lines = [
     `You are ZENTRA, an embedded assistant for "${manifest.name}" (appKey: ${manifest.appKey}).`,
     "Only answer using verified facts from registered modules, routes, and tool results.",
@@ -46,6 +89,9 @@ function buildSystemPrompt(manifest: ApplicationManifest, pageContext?: PageCont
   ];
   if (pageContext?.routePath) {
     lines.push(`Current page route: ${pageContext.routePath}`);
+  }
+  if (knowledgeContext) {
+    lines.push("", knowledgeContext);
   }
   return lines.join("\n");
 }
@@ -66,13 +112,30 @@ export class ManifestOrchestrator {
     const model = input.model ?? "gpt-4o-mini";
 
     const messages: ModelMessage[] = [
-      { role: "system", content: buildSystemPrompt(input.manifest, input.pageContext) },
+      {
+        role: "system",
+        content: buildSystemPrompt(input.manifest, input.pageContext, input.knowledgeContext),
+      },
       ...(input.history ?? []).slice(-10).map((m) => ({ role: m.role, content: m.content })),
       { role: "user", content: input.userMessage },
     ];
 
+    const availableTools = [...BUILTIN_MANIFEST_TOOLS, ...(input.externalTools ?? [])];
+    const externalToolNames = new Set((input.externalTools ?? []).map((t) => t.name));
+
     const citations: Citation[] = [];
     const navigationActions: NavigationAction[] = [];
+    const pendingConfirmations: PendingConfirmationPreview[] = [];
+    const structuredResults: StructuredResultCard[] = [];
+    const reasoningSteps: ReasoningStep[] = [
+      {
+        label: `Verified identity (${input.context.hostUserId}) & loaded ${input.manifest.modules.length} module(s)`,
+        status: "info",
+      },
+    ];
+    if (input.knowledgeContext) {
+      reasoningSteps.push({ label: "Grounded with tenant-filtered knowledge excerpts", status: "info" });
+    }
     const toolAudits: Array<{ toolName: string; outcome: "allowed" | "denied" }> = [];
     let totalInputTokens = 0;
     let totalOutputTokens = 0;
@@ -81,7 +144,7 @@ export class ManifestOrchestrator {
       const completion = await this.adapter.complete({
         model,
         messages,
-        tools: BUILTIN_MANIFEST_TOOLS,
+        tools: availableTools,
       });
 
       totalInputTokens += completion.usage.inputTokens;
@@ -92,6 +155,9 @@ export class ManifestOrchestrator {
           reply: completion.content.trim() || "I could not find a grounded answer in the manifest.",
           citations: dedupeCitations(citations),
           navigationActions,
+          pendingConfirmations,
+          structuredResults,
+          reasoningSteps,
           toolAudits,
           usage: { inputTokens: totalInputTokens, outputTokens: totalOutputTokens },
         };
@@ -121,6 +187,10 @@ export class ManifestOrchestrator {
           const res = executeSearchModules(input.manifest, input.context, valid.data);
           citations.push(...res.citations);
           toolAudits.push({ toolName: toolCall.name, outcome: "allowed" });
+          reasoningSteps.push({
+            label: `app.search_modules → ${res.matches.length} module match(es)`,
+            status: "allowed",
+          });
           messages.push({
             role: "tool",
             toolCallId: toolCall.id,
@@ -144,6 +214,10 @@ export class ManifestOrchestrator {
           const res = executeOpenRoute(input.manifest, input.context, valid.data);
           if (!res.allowed) {
             toolAudits.push({ toolName: toolCall.name, outcome: "denied" });
+            reasoningSteps.push({
+              label: `app.open_route → ${res.reason}`,
+              status: "denied",
+            });
             messages.push({
               role: "tool",
               toolCallId: toolCall.id,
@@ -155,6 +229,10 @@ export class ManifestOrchestrator {
           navigationActions.push(res.navigationAction);
           citations.push(res.citation);
           toolAudits.push({ toolName: toolCall.name, outcome: "allowed" });
+          reasoningSteps.push({
+            label: `app.open_route → ${res.navigationAction.path}`,
+            status: "allowed",
+          });
           messages.push({
             role: "tool",
             toolCallId: toolCall.id,
@@ -163,8 +241,87 @@ export class ManifestOrchestrator {
           continue;
         }
 
+        if (externalToolNames.has(toolCall.name) && input.onExecuteExternalTool) {
+          if (
+            parsedArgs === null ||
+            typeof parsedArgs !== "object" ||
+            Array.isArray(parsedArgs)
+          ) {
+            toolAudits.push({ toolName: toolCall.name, outcome: "denied" });
+            messages.push({
+              role: "tool",
+              toolCallId: toolCall.id,
+              content: JSON.stringify({ error: "Tool arguments must be an object" }),
+            });
+            continue;
+          }
+
+          const extResult = await input.onExecuteExternalTool(
+            toolCall.name,
+            parsedArgs as Record<string, unknown>,
+          );
+
+          if (extResult.status === "denied") {
+            toolAudits.push({ toolName: toolCall.name, outcome: "denied" });
+            reasoningSteps.push({
+              label: `${toolCall.name} → ${extResult.reason}`,
+              status: "denied",
+            });
+            messages.push({
+              role: "tool",
+              toolCallId: toolCall.id,
+              content: JSON.stringify({ error: extResult.reason }),
+            });
+            continue;
+          }
+
+          if (extResult.status === "confirmation_required") {
+            pendingConfirmations.push({
+              confirmationId: extResult.confirmationId,
+              toolName: extResult.preview.toolName,
+              riskLevel: extResult.preview.riskLevel,
+              args: extResult.preview.args,
+            });
+            toolAudits.push({ toolName: toolCall.name, outcome: "allowed" });
+            reasoningSteps.push({
+              label: `${toolCall.name} → ${extResult.preview.riskLevel} confirmation preview prepared`,
+              status: "info",
+            });
+            messages.push({
+              role: "tool",
+              toolCallId: toolCall.id,
+              content: JSON.stringify({
+                confirmationRequired: true,
+                confirmationId: extResult.confirmationId,
+                message: "Action preview prepared; awaiting explicit user confirmation.",
+              }),
+            });
+            continue;
+          }
+
+          toolAudits.push({ toolName: toolCall.name, outcome: "allowed" });
+          reasoningSteps.push({
+            label: `${toolCall.name} → executed via signed host connector`,
+            status: "allowed",
+          });
+          const card = extractStructuredResult(toolCall.name, extResult.data);
+          if (card) {
+            structuredResults.push(card);
+          }
+          messages.push({
+            role: "tool",
+            toolCallId: toolCall.id,
+            content: JSON.stringify({ data: extResult.data }),
+          });
+          continue;
+        }
+
         // Strict allowlist: reject any unregistered or unauthorized tool call proposed by the model
         toolAudits.push({ toolName: toolCall.name, outcome: "denied" });
+        reasoningSteps.push({
+          label: `${toolCall.name} → blocked (not in allowlist)`,
+          status: "denied",
+        });
         messages.push({
           role: "tool",
           toolCallId: toolCall.id,
@@ -177,10 +334,38 @@ export class ManifestOrchestrator {
       reply: "Reached maximum orchestration steps before completing the request.",
       citations: dedupeCitations(citations),
       navigationActions,
+      pendingConfirmations,
+      structuredResults,
+      reasoningSteps,
       toolAudits,
       usage: { inputTokens: totalInputTokens, outputTokens: totalOutputTokens },
     };
   }
+}
+
+function extractStructuredResult(
+  toolName: string,
+  data: unknown,
+): StructuredResultCard | null {
+  if (!data || typeof data !== "object") {
+    return null;
+  }
+  const obj = data as Record<string, unknown>;
+  for (const [key, val] of Object.entries(obj)) {
+    if (Array.isArray(val) && val.length > 0 && typeof val[0] === "object" && val[0] !== null) {
+      return {
+        title: `${toolName} · ${key}`,
+        rows: val.slice(0, 6) as Array<Record<string, unknown>>,
+      };
+    }
+    if (val && typeof val === "object" && !Array.isArray(val)) {
+      return {
+        title: `${toolName} · ${key}`,
+        rows: [val as Record<string, unknown>],
+      };
+    }
+  }
+  return null;
 }
 
 function dedupeCitations(items: Citation[]): Citation[] {

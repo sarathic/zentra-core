@@ -12,6 +12,13 @@ describe("demo-crm manifest", () => {
     });
 
     expect(result.issues).toEqual([]);
-    expect(result.manifest.modules).toHaveLength(3);
+    expect(result.manifest.modules).toHaveLength(5);
+    expect(result.manifest.modules.map((m) => m.key)).toEqual([
+      "customers",
+      "invoices",
+      "deals",
+      "tickets",
+      "settings",
+    ]);
   });
 });

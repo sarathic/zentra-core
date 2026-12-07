@@ -48,4 +48,130 @@ describe("demo-crm host connector handler", () => {
     });
     expect(allowedWrite.ok).toBe(true);
   });
+
+  it("supports customer.create, deal.search, and billing.admin-gated invoice.mark_paid", () => {
+    const store = createCrmStore();
+
+    const dealsRes = store.execute({
+      ...baseReq,
+      toolName: "deal.search",
+      args: { stage: "negotiation" },
+      verifiedUser: {
+        hostUserId: "rep-1",
+        roles: ["sales_rep"],
+        permissions: ["customer.read"],
+      },
+    });
+    expect(dealsRes.ok).toBe(true);
+
+    const deniedCreate = store.execute({
+      ...baseReq,
+      toolName: "customer.create",
+      args: { name: "Vega Robotics", phone: "+1-555-0177", billingCity: "Denver" },
+      verifiedUser: {
+        hostUserId: "rep-1",
+        roles: ["sales_rep"],
+        permissions: ["customer.read"],
+      },
+    });
+    expect(deniedCreate.ok).toBe(false);
+    expect(deniedCreate.error?.code).toBe("FORBIDDEN");
+
+    const allowedCreate = store.execute({
+      ...baseReq,
+      toolName: "customer.create",
+      args: { name: "Vega Robotics", phone: "+1-555-0177", billingCity: "Denver" },
+      verifiedUser: {
+        hostUserId: "admin-1",
+        roles: ["admin"],
+        permissions: ["customer.write"],
+      },
+    });
+    expect(allowedCreate.ok).toBe(true);
+
+    const deniedPay = store.execute({
+      ...baseReq,
+      toolName: "invoice.mark_paid",
+      args: { invoiceId: "INV-204" },
+      verifiedUser: {
+        hostUserId: "rep-1",
+        roles: ["sales_rep"],
+        permissions: ["invoice.read"],
+      },
+    });
+    expect(deniedPay.ok).toBe(false);
+
+    const allowedPay = store.execute({
+      ...baseReq,
+      toolName: "invoice.mark_paid",
+      args: { invoiceId: "INV-204" },
+      verifiedUser: {
+        hostUserId: "admin-1",
+        roles: ["admin"],
+        permissions: ["billing.admin"],
+      },
+    });
+    expect(allowedPay.ok).toBe(true);
+  });
+
+  it("supports deal.advance, ticket.search, ticket.resolve, and mock batch reset", () => {
+    const store = createCrmStore();
+
+    expect(store.listCustomers().length).toBeGreaterThanOrEqual(10);
+
+    const tckSearch = store.execute({
+      ...baseReq,
+      toolName: "ticket.search",
+      args: { status: "escalated" },
+      verifiedUser: {
+        hostUserId: "rep-1",
+        roles: ["sales_rep"],
+        permissions: ["customer.read"],
+      },
+    });
+    expect(tckSearch.ok).toBe(true);
+
+    const deniedAdvance = store.execute({
+      ...baseReq,
+      toolName: "deal.advance",
+      args: { dealId: "DEAL-301" },
+      verifiedUser: {
+        hostUserId: "rep-1",
+        roles: ["sales_rep"],
+        permissions: ["customer.read"],
+      },
+    });
+    expect(deniedAdvance.ok).toBe(false);
+
+    const allowedAdvance = store.execute({
+      ...baseReq,
+      toolName: "deal.advance",
+      args: { dealId: "DEAL-301" },
+      verifiedUser: {
+        hostUserId: "admin-1",
+        roles: ["admin"],
+        permissions: ["customer.write"],
+      },
+    });
+    expect(allowedAdvance.ok).toBe(true);
+    expect((allowedAdvance.data as { deal: { stage: string } }).deal.stage).toBe("closed_won");
+
+    const allowedResolve = store.execute({
+      ...baseReq,
+      toolName: "ticket.resolve",
+      args: { ticketId: "TCK-91" },
+      verifiedUser: {
+        hostUserId: "admin-1",
+        roles: ["admin"],
+        permissions: ["customer.write"],
+      },
+    });
+    expect(allowedResolve.ok).toBe(true);
+    expect((allowedResolve.data as { ticket: { status: string } }).ticket.status).toBe("resolved");
+
+    store.generateMockBatch("tester");
+    expect(store.listCustomers().length).toBeGreaterThanOrEqual(12);
+    store.resetDemoData("tester");
+    expect(store.listCustomers()).toHaveLength(10);
+  });
 });

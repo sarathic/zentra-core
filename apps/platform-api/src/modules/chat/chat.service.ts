@@ -7,13 +7,28 @@ import {
   OpenAiModelAdapter,
   type Citation,
   type NavigationAction,
+  type PendingConfirmationPreview,
+  type ProviderToolDefinition,
+  type ReasoningStep,
+  type StructuredResultCard,
 } from "@zentra/ai-core";
 import { ApplicationManifestSchema } from "@zentra/manifest";
+import { formatUntrustedCitationsForPrompt } from "@zentra/retrieval";
 import { type VerifiedHostContext } from "@zentra/shared-types";
+import { withSpan } from "@zentra/telemetry";
 import { DATABASE_TOKEN } from "../../db/database.module.js";
 import { type ZentraDatabase } from "../../db/client.js";
-import { conversations, manifestVersions, messages, usageEvents } from "../../db/schema.js";
+import {
+  conversations,
+  manifestVersions,
+  messages,
+  tools,
+  toolVersions,
+  usageEvents,
+} from "../../db/schema.js";
+import { ActionsService } from "../actions/actions.service.js";
 import { AuditService } from "../audit/audit.service.js";
+import { KnowledgeService } from "../knowledge/knowledge.service.js";
 
 export const ChatRequestSchema = z
   .object({
@@ -38,13 +53,25 @@ export interface ChatResponse {
   reply: string;
   citations: Citation[];
   navigationActions: NavigationAction[];
+  pendingConfirmations: PendingConfirmationPreview[];
+  structuredResults: StructuredResultCard[];
+  reasoningSteps: ReasoningStep[];
 }
+
+export const FeedbackRequestSchema = z
+  .object({
+    messageId: z.string().min(1).max(128),
+    rating: z.enum(["up", "down"]),
+  })
+  .strict();
 
 @Injectable()
 export class ChatService {
   constructor(
     @Inject(DATABASE_TOKEN) private readonly db: ZentraDatabase,
     private readonly audit: AuditService,
+    private readonly knowledge: KnowledgeService,
+    private readonly actions: ActionsService,
   ) {}
 
   private resolveAdapter() {
@@ -102,14 +129,48 @@ export class ChatService {
     const orchestrator = new ManifestOrchestrator(adapter);
     const model = process.env.OPENAI_CHAT_MODEL ?? "gpt-4o-mini";
 
-    const result = await orchestrator.run({
-      manifest,
-      context,
-      userMessage: input.message,
-      history,
-      pageContext: input.pageContext,
-      model,
-    });
+    const knowledgeHits = await this.knowledge
+      .searchKnowledge(context, { query: input.message, topK: 3 })
+      .catch(() => []);
+    const knowledgeContext = formatUntrustedCitationsForPrompt(knowledgeHits);
+    const externalTools = await this.loadApprovedExternalTools(context);
+
+    const result = await withSpan(
+      "chat.orchestrate",
+      { tenantId: context.tenantId, environmentId: context.environmentId, model },
+      async () =>
+        orchestrator.run({
+          manifest,
+          context,
+          userMessage: input.message,
+          history,
+          pageContext: input.pageContext,
+          knowledgeContext: knowledgeContext || undefined,
+          externalTools,
+          onExecuteExternalTool: async (toolName, args) => {
+            try {
+              const res = await this.actions.proposeOrExecute(context, {
+                conversationId,
+                toolName,
+                args,
+              });
+              if (res.status === "confirmation_required") {
+                return res;
+              }
+              if (res.status === "idempotent_replay") {
+                return { status: "executed", data: { replayedInvocationId: res.invocationId } };
+              }
+              return { status: "executed", data: res.data };
+            } catch (err) {
+              return {
+                status: "denied",
+                reason: err instanceof Error ? err.message : "Tool execution denied",
+              };
+            }
+          },
+          model,
+        }),
+    );
 
     await this.db.insert(messages).values({
       tenantId: context.tenantId,
@@ -147,7 +208,82 @@ export class ChatService {
       reply: result.reply,
       citations: result.citations,
       navigationActions: result.navigationActions,
+      pendingConfirmations: result.pendingConfirmations,
+      structuredResults: result.structuredResults,
+      reasoningSteps: result.reasoningSteps,
     };
+  }
+
+  async recordFeedback(
+    context: VerifiedHostContext,
+    conversationId: string,
+    input: z.infer<typeof FeedbackRequestSchema>,
+  ): Promise<{ ok: true }> {
+    const [conv] = await this.db
+      .select({ id: conversations.id })
+      .from(conversations)
+      .where(
+        and(
+          eq(conversations.id, conversationId),
+          eq(conversations.tenantId, context.tenantId),
+          eq(conversations.hostUserId, context.hostUserId),
+        ),
+      )
+      .limit(1);
+
+    if (!conv) {
+      throw new NotFoundException("Conversation not found");
+    }
+
+    await this.audit.record({
+      tenantId: context.tenantId,
+      environmentId: context.environmentId,
+      actorType: "host_user",
+      actorId: context.hostUserId,
+      action: "chat.feedback",
+      targetType: "conversation",
+      targetId: conversationId,
+      outcome: "allowed",
+      metadata: { messageId: input.messageId, rating: input.rating },
+    });
+
+    return { ok: true };
+  }
+
+  private async loadApprovedExternalTools(
+    context: VerifiedHostContext,
+  ): Promise<ProviderToolDefinition[]> {
+    const approvedRows = await this.db
+      .select({ id: tools.id, name: tools.name, description: tools.description })
+      .from(tools)
+      .where(
+        and(
+          eq(tools.tenantId, context.tenantId),
+          eq(tools.environmentId, context.environmentId),
+          eq(tools.isApproved, true),
+        ),
+      );
+
+    const defs: ProviderToolDefinition[] = [];
+    for (const toolRow of approvedRows) {
+      const [verRow] = await this.db
+        .select({ inputSchema: toolVersions.inputSchema })
+        .from(toolVersions)
+        .where(
+          and(eq(toolVersions.toolId, toolRow.id), eq(toolVersions.tenantId, context.tenantId)),
+        )
+        .orderBy(desc(toolVersions.createdAt))
+        .limit(1);
+
+      defs.push({
+        name: toolRow.name,
+        description: toolRow.description,
+        parameters: (verRow?.inputSchema as Record<string, unknown> | undefined) ?? {
+          type: "object",
+        },
+      });
+    }
+    return defs;
   }
 
   async getConversationMessages(context: VerifiedHostContext, conversationId: string) {

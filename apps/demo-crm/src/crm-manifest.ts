@@ -32,6 +32,36 @@ export const CRM_MODULES: ModuleManifest[] = [
     ],
   },
   {
+    key: "deals",
+    name: "Deals Pipeline",
+    description: "Track sales opportunities across qualifying, proposal, negotiation, and closed won",
+    glossaryTerms: ["pipeline", "revenue", "opportunities", "deals"],
+    routes: [
+      {
+        key: "deal-list",
+        path: "/deals",
+        label: "Sales Pipeline",
+        description: "Manage active CRM deals and stage progression",
+        requiredPermissions: ["customer.read"],
+      },
+    ],
+  },
+  {
+    key: "tickets",
+    name: "Support Tickets",
+    description: "Track customer support issues and escalations",
+    glossaryTerms: ["tickets", "support", "escalation", "helpdesk"],
+    routes: [
+      {
+        key: "ticket-list",
+        path: "/tickets",
+        label: "Support Queue",
+        description: "View, log, and resolve customer support tickets",
+        requiredPermissions: ["customer.read"],
+      },
+    ],
+  },
+  {
     key: "settings",
     name: "Admin Settings",
     description: "Manage billing configuration and access policies",

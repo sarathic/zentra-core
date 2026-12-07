@@ -9,8 +9,12 @@ import { EnvironmentKindSchema, type EnvironmentKind } from "@zentra/shared-type
 import {
   defineZentraWidget,
   type WidgetCitation,
+  type WidgetConfirmationPreview,
   type WidgetMessage,
   type WidgetNavigationAction,
+  type WidgetQuickCommand,
+  type WidgetReasoningStep,
+  type WidgetStructuredResult,
   type ZentraWidgetElement,
 } from "@zentra/widget";
 
@@ -27,6 +31,8 @@ export interface ZentraInitConfig {
   };
   title?: string;
   welcomeMessage?: string;
+  suggestedPrompts?: string[];
+  onActionExecuted?: (event: { status: string; data?: unknown }) => void;
   fetchImpl?: typeof fetch;
 }
 
@@ -76,6 +82,55 @@ const ChatResponseSchema = z.object({
       }),
     )
     .default([]),
+  pendingConfirmations: z
+    .array(
+      z.object({
+        confirmationId: z.string(),
+        toolName: z.string(),
+        riskLevel: z.enum(["R0", "R1", "R2", "R3"]),
+        args: z.record(z.unknown()),
+      }),
+    )
+    .default([]),
+  structuredResults: z
+    .array(
+      z.object({
+        title: z.string(),
+        rows: z.array(z.record(z.unknown())),
+      }),
+    )
+    .default([]),
+  reasoningSteps: z
+    .array(
+      z.object({
+        label: z.string(),
+        status: z.enum(["allowed", "denied", "info"]),
+      }),
+    )
+    .default([]),
+});
+
+const StoredMessagesResponseSchema = z.array(
+  z.object({
+    id: z.string(),
+    role: z.string(),
+    content: z.string(),
+    citations: z
+      .array(
+        z.object({
+          kind: z.enum(["manifest_module", "manifest_route"]),
+          key: z.string(),
+          label: z.string(),
+          path: z.string().optional(),
+        }),
+      )
+      .default([]),
+  }),
+);
+
+const ConfirmResponseSchema = z.object({
+  status: z.enum(["executed", "rejected"]),
+  data: z.unknown().optional(),
 });
 
 export class ZentraClient {
@@ -102,7 +157,7 @@ export class ZentraClient {
     }
     this.apiBaseUrl = config.apiBaseUrl.replace(/\/$/, "");
     this.environment = config.environment ?? "development";
-    this.fetchImpl = config.fetchImpl ?? fetch;
+    this.fetchImpl = config.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
     this.appMeta.name = config.appKey;
   }
 
@@ -137,6 +192,9 @@ export class ZentraClient {
 
   setPageContext(context: PageContextInput): this {
     this.pageContext = { ...context };
+    if (this.widgetElement) {
+      this.widgetElement.currentRouteLabel = context.routePath ?? "";
+    }
     return this;
   }
 
@@ -189,6 +247,9 @@ export class ZentraClient {
     reply: string;
     citations: WidgetCitation[];
     navigationActions: WidgetNavigationAction[];
+    pendingConfirmations: WidgetConfirmationPreview[];
+    structuredResults: WidgetStructuredResult[];
+    reasoningSteps: WidgetReasoningStep[];
   }> {
     const token = await this.ensureSession();
     const res = await this.fetchImpl(`${this.apiBaseUrl}/v1/chat`, {
@@ -213,8 +274,112 @@ export class ZentraClient {
     }
 
     const parsed = ChatResponseSchema.parse(await res.json());
-    this.conversationId = parsed.conversationId;
+    this.saveConversationId(parsed.conversationId);
     return parsed;
+  }
+
+  async submitFeedback(messageId: string, rating: "up" | "down"): Promise<void> {
+    if (!this.conversationId) {
+      return;
+    }
+    const token = await this.ensureSession();
+    await this.fetchImpl(
+      `${this.apiBaseUrl}/v1/conversations/${encodeURIComponent(this.conversationId)}/feedback`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ messageId, rating }),
+      },
+    );
+  }
+
+  private getStorageKey(): string {
+    return `zentra:conv:${this.config.appKey}:${this.environment}`;
+  }
+
+  private loadStoredConversationId(): string | null {
+    try {
+      return typeof sessionStorage !== "undefined"
+        ? sessionStorage.getItem(this.getStorageKey())
+        : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private saveConversationId(id: string | null): void {
+    this.conversationId = id;
+    try {
+      if (typeof sessionStorage !== "undefined") {
+        if (id) {
+          sessionStorage.setItem(this.getStorageKey(), id);
+        } else {
+          sessionStorage.removeItem(this.getStorageKey());
+        }
+      }
+    } catch {
+      // ignore storage restrictions
+    }
+  }
+
+  private async restoreConversationHistory(el: ZentraWidgetElement): Promise<void> {
+    const storedId = this.loadStoredConversationId();
+    if (!storedId) {
+      return;
+    }
+    try {
+      const token = await this.ensureSession();
+      const res = await this.fetchImpl(
+        `${this.apiBaseUrl}/v1/conversations/${encodeURIComponent(storedId)}/messages`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+        },
+      );
+      if (!res.ok) {
+        this.saveConversationId(null);
+        return;
+      }
+      const rows = StoredMessagesResponseSchema.parse(await res.json());
+      this.conversationId = storedId;
+      el.messages = rows
+        .filter((r) => r.role === "user" || r.role === "assistant")
+        .map((r) => ({
+          id: r.id,
+          role: r.role as "user" | "assistant",
+          content: r.content,
+          citations: r.citations,
+        }));
+    } catch {
+      // ignore restore failure
+    }
+  }
+
+  async confirmAction(
+    confirmationId: string,
+    decision: "confirm" | "reject",
+  ): Promise<{ status: "executed" | "rejected"; data?: unknown }> {
+    const token = await this.ensureSession();
+    const res = await this.fetchImpl(`${this.apiBaseUrl}/v1/actions/confirm`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ confirmationId, decision }),
+    });
+
+    if (res.status === 401) {
+      this.sessionToken = null;
+      throw new Error("Session expired; please retry");
+    }
+    if (!res.ok) {
+      throw new Error(`Confirmation request failed (${res.status})`);
+    }
+
+    return ConfirmResponseSchema.parse(await res.json());
   }
 
   async navigateToRoute(action: WidgetNavigationAction): Promise<boolean> {
@@ -248,6 +413,23 @@ export class ZentraClient {
     if (this.config.welcomeMessage) {
       el.welcomeMessage = this.config.welcomeMessage;
     }
+    if (this.config.suggestedPrompts && this.config.suggestedPrompts.length > 0) {
+      el.suggestedPrompts = this.config.suggestedPrompts;
+    }
+    const routeCommands: WidgetQuickCommand[] = this.modules.flatMap((mod) =>
+      mod.routes.map((r) => ({
+        command: `/${r.key}`,
+        label: `Open ${r.label}`,
+        prompt: `Where is ${r.label}?`,
+      })),
+    );
+    el.quickCommands = [
+      ...routeCommands,
+      { command: "/clear", label: "Start a fresh conversation", action: "reset" },
+    ];
+    if (this.pageContext.routePath) {
+      el.currentRouteLabel = this.pageContext.routePath;
+    }
     if (this.config.theme?.accentColor) {
       el.style.setProperty("--zentra-accent", this.config.theme.accentColor);
     }
@@ -268,8 +450,28 @@ export class ZentraClient {
       void this.navigateToRoute(custom.detail);
     });
 
+    el.addEventListener("zentra-confirm", (event: Event) => {
+      const custom = event as CustomEvent<{ confirmationId: string; decision: "confirm" | "reject" }>;
+      void this.handleWidgetConfirm(el, custom.detail.confirmationId, custom.detail.decision);
+    });
+
+    el.addEventListener("zentra-reset", () => {
+      this.saveConversationId(null);
+      el.messages = [];
+      el.errorText = "";
+    });
+
+    el.addEventListener("zentra-feedback", (event: Event) => {
+      const custom = event as CustomEvent<{ messageId: string; rating: "up" | "down" }>;
+      el.messages = el.messages.map((m) =>
+        m.id === custom.detail.messageId ? { ...m, feedbackGiven: custom.detail.rating } : m,
+      );
+      void this.submitFeedback(custom.detail.messageId, custom.detail.rating);
+    });
+
     container.appendChild(el);
     this.widgetElement = el;
+    void this.restoreConversationHistory(el);
     return el;
   }
 
@@ -298,10 +500,51 @@ export class ZentraClient {
         content: response.reply,
         citations: response.citations,
         navigationActions: response.navigationActions,
+        pendingConfirmations: response.pendingConfirmations,
+        structuredResults: response.structuredResults,
+        reasoningSteps: response.reasoningSteps,
       };
       el.messages = [...el.messages, assistantMsg];
+      this.config.onActionExecuted?.({ status: "chat_completed" });
     } catch (err) {
       el.errorText = err instanceof Error ? err.message : "Failed to get response";
+    } finally {
+      el.loading = false;
+    }
+  }
+
+  private async handleWidgetConfirm(
+    el: ZentraWidgetElement,
+    confirmationId: string,
+    decision: "confirm" | "reject",
+  ): Promise<void> {
+    el.loading = true;
+    el.errorText = "";
+    try {
+      const result = await this.confirmAction(confirmationId, decision);
+      const resolvedStatus = result.status === "executed" ? "confirmed" : "rejected";
+      el.messages = el.messages.map((msg) => ({
+        ...msg,
+        pendingConfirmations: msg.pendingConfirmations?.map((c) =>
+          c.confirmationId === confirmationId ? { ...c, resolvedStatus } : c,
+        ),
+      }));
+      el.messages = [
+        ...el.messages,
+        {
+          id: `a_${Date.now()}`,
+          role: "assistant",
+          content:
+            result.status === "executed"
+              ? "Action confirmed and executed successfully."
+              : "Action was cancelled.",
+        },
+      ];
+      if (result.status === "executed") {
+        this.config.onActionExecuted?.({ status: "executed", data: result.data });
+      }
+    } catch (err) {
+      el.errorText = err instanceof Error ? err.message : "Confirmation failed";
     } finally {
       el.loading = false;
     }

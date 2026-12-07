@@ -65,6 +65,27 @@ function userHasPermissions(required: string[], userPermissions: string[]): bool
   return required.every((perm) => granted.has(perm));
 }
 
+const STOPWORDS = new Set([
+  "where",
+  "is",
+  "are",
+  "can",
+  "do",
+  "the",
+  "to",
+  "in",
+  "for",
+  "of",
+  "my",
+  "this",
+  "how",
+  "open",
+  "show",
+  "find",
+  "me",
+  "go",
+]);
+
 export function executeSearchModules(
   manifest: ApplicationManifest,
   context: VerifiedHostContext,
@@ -78,18 +99,21 @@ export function executeSearchModules(
   }>;
   citations: Citation[];
 } {
-  const terms = args.query
+  const rawTerms = args.query
     .toLowerCase()
-    .split(/\s+/)
+    .split(/[^a-z0-9_-]+/)
     .filter((t) => t.length > 1);
+  const meaningfulTerms = rawTerms.filter((t) => !STOPWORDS.has(t));
+  const terms = meaningfulTerms.length > 0 ? meaningfulTerms : rawTerms;
 
-  const matches: Array<{
+  const scoredMatches: Array<{
+    score: number;
     moduleKey: string;
     moduleName: string;
     description: string;
     routes: Array<{ key: string; path: string; label: string; description: string }>;
+    citations: Citation[];
   }> = [];
-  const citations: Citation[] = [];
 
   for (const mod of manifest.modules) {
     const allowedRoutes = mod.routes.filter((r) =>
@@ -105,14 +129,25 @@ export function executeSearchModules(
       .join(" ")
       .toLowerCase();
 
-    const isMatch =
-      terms.length === 0 || terms.some((term) => haystack.includes(term));
+    const hitCount =
+      terms.length === 0 ? 1 : terms.filter((term) => haystack.includes(term)).length;
 
-    if (!isMatch) {
+    if (hitCount === 0) {
       continue;
     }
 
-    matches.push({
+    const modCitations: Citation[] = [
+      { kind: "manifest_module", key: mod.key, label: mod.name },
+      ...allowedRoutes.map((r) => ({
+        kind: "manifest_route" as const,
+        key: r.key,
+        label: r.label,
+        path: r.path,
+      })),
+    ];
+
+    scoredMatches.push({
+      score: hitCount,
       moduleKey: mod.key,
       moduleName: mod.name,
       description: mod.description,
@@ -122,24 +157,16 @@ export function executeSearchModules(
         label: r.label,
         description: r.description,
       })),
+      citations: modCitations,
     });
-
-    citations.push({
-      kind: "manifest_module",
-      key: mod.key,
-      label: mod.name,
-    });
-    for (const r of allowedRoutes) {
-      citations.push({
-        kind: "manifest_route",
-        key: r.key,
-        label: r.label,
-        path: r.path,
-      });
-    }
   }
 
-  return { matches, citations };
+  scoredMatches.sort((a, b) => b.score - a.score);
+
+  return {
+    matches: scoredMatches.map(({ score: _score, citations: _cits, ...rest }) => rest),
+    citations: scoredMatches.flatMap((m) => m.citations),
+  };
 }
 
 export function executeOpenRoute(

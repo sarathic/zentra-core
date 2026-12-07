@@ -42,7 +42,7 @@ test.describe("Week 2 Proof Milestone — Widget Q&A and Navigation", () => {
     await page.locator("zentra-widget").getByRole("button", { name: "Send" }).click();
 
     await expect(
-      page.locator("zentra-widget").getByText("Customer Directory (/customers)"),
+      page.locator("zentra-widget").getByText("Customer Directory (/customers)", { exact: true }),
     ).toBeVisible();
 
     await page
@@ -54,9 +54,129 @@ test.describe("Week 2 Proof Milestone — Widget Q&A and Navigation", () => {
     await expect(page.getByTestId("crm-view")).toContainText("Customer Directory");
   });
 
+  test("renders R2 confirmation preview card and confirms execution", async ({ page }) => {
+    await page.route("**/v1/bootstrap", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          sessionToken: "mock_session_token",
+          expiresAt: "2026-12-04T00:00:00.000Z",
+        }),
+      });
+    });
+
+    await page.route("**/v1/chat", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          conversationId: "11111111-1111-4111-8111-111111111111",
+          reply: "Please confirm updating Acme Corp's phone number.",
+          citations: [],
+          navigationActions: [],
+          pendingConfirmations: [
+            {
+              confirmationId: "77777777-7777-4777-8777-777777777777",
+              toolName: "customer.update",
+              riskLevel: "R2",
+              args: { customerId: "cust_acme", phone: "+1-555-9999" },
+            },
+          ],
+        }),
+      });
+    });
+
+    await page.route("**/v1/actions/confirm", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ status: "executed", data: { updated: true } }),
+      });
+    });
+
+    await page.goto("/");
+
+    const widget = page.locator("zentra-widget");
+    await widget.getByRole("button", { name: "Open ZENTRA Assistant" }).click();
+    await widget.getByLabel("Ask ZENTRA").fill("Change Acme phone to +1-555-9999");
+    await widget.getByRole("button", { name: "Send" }).click();
+
+    await expect(widget.getByText("Confirm customer.update (R2)")).toBeVisible();
+    await widget.getByRole("button", { name: "Confirm" }).click();
+    await expect(widget.getByText("Action confirmed and executed successfully.")).toBeVisible();
+  });
+
   test("embeds widget in plain HTML without React", async ({ page }) => {
     await page.goto("/plain.html");
     const launcher = page.locator("zentra-widget").getByRole("button", { name: "Open ZENTRA Assistant" });
     await expect(launcher).toBeVisible();
+  });
+
+  test("opens slash command palette, renders structured cards & reasoning trace, and submits feedback", async ({
+    page,
+  }) => {
+    let feedbackSubmitted = false;
+
+    await page.route("**/v1/bootstrap", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          sessionToken: "mock_session_token",
+          expiresAt: "2026-12-04T00:00:00.000Z",
+        }),
+      });
+    });
+
+    await page.route("**/v1/chat", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          conversationId: "11111111-1111-4111-8111-111111111111",
+          reply: "Found 1 deal in negotiation.",
+          citations: [],
+          navigationActions: [],
+          pendingConfirmations: [],
+          structuredResults: [
+            {
+              title: "deal.search · deals",
+              rows: [{ id: "DEAL-301", title: "Enterprise Renewal FY27", stage: "negotiation" }],
+            },
+          ],
+          reasoningSteps: [{ label: "deal.search → executed via signed host connector", status: "allowed" }],
+        }),
+      });
+    });
+
+    await page.route("**/v1/conversations/*/feedback", async (route) => {
+      feedbackSubmitted = true;
+      await route.fulfill({
+        status: 201,
+        contentType: "application/json",
+        body: JSON.stringify({ recorded: true }),
+      });
+    });
+
+    await page.goto("/");
+
+    const widget = page.locator("zentra-widget");
+    await widget.getByRole("button", { name: "Open ZENTRA Assistant" }).click();
+
+    const input = widget.getByLabel("Ask ZENTRA");
+    await input.fill("/");
+    await expect(widget.getByRole("listbox", { name: "Quick commands" })).toBeVisible();
+    await expect(widget.getByText("/clear")).toBeVisible();
+
+    await input.fill("Show deals in negotiation");
+    await widget.getByRole("button", { name: "Send" }).click();
+
+    await expect(widget.getByText("deal.search · deals")).toBeVisible();
+    await expect(widget.getByText("DEAL-301")).toBeVisible();
+    await expect(widget.getByText("Reasoning & Policy Checks (1)")).toBeVisible();
+
+    await widget.getByRole("button", { name: "Helpful", exact: true }).click();
+    await expect.poll(() => feedbackSubmitted).toBe(true);
   });
 });

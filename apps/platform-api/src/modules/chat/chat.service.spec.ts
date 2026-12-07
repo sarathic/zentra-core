@@ -2,7 +2,9 @@ import { NotFoundException } from "@nestjs/common";
 import { describe, expect, it, vi } from "vitest";
 import { VerifiedHostContextSchema } from "@zentra/shared-types";
 import { type ZentraDatabase } from "../../db/client.js";
+import { ActionsService } from "../actions/actions.service.js";
 import { AuditService } from "../audit/audit.service.js";
+import { KnowledgeService } from "../knowledge/knowledge.service.js";
 import { ChatService } from "./chat.service.js";
 
 describe("ChatService", () => {
@@ -27,7 +29,9 @@ describe("ChatService", () => {
     } as unknown as ZentraDatabase;
 
     const mockAudit = { record: vi.fn() } as unknown as AuditService;
-    const service = new ChatService(mockDb, mockAudit);
+    const mockKnowledge = { searchKnowledge: vi.fn().mockResolvedValue([]) } as unknown as KnowledgeService;
+    const mockActions = { proposeOrExecute: vi.fn() } as unknown as ActionsService;
+    const service = new ChatService(mockDb, mockAudit, mockKnowledge, mockActions);
 
     await expect(
       service.getConversationMessages(context, "44444444-4444-4444-8444-444444444444"),

@@ -9,9 +9,10 @@ ZENTRA is an embeddable intelligence and permission-aware action layer for exist
 ZENTRA starts as a TypeScript-first **modular monolith** in a `pnpm` + `Turborepo` workspace:
 
 - `apps/platform-api` — NestJS public and internal API (Drizzle ORM + PostgreSQL/`pgvector`, Redis)
-- `packages/shared-types` — Domain contracts, risk tiers (`R0–R3`), identity and audit schemas (Zod)
-- `packages/manifest` — Application, module, route, and tool manifest contracts and validators
-- Planned next phases: `packages/widget`, `packages/sdk`, `packages/ai-core`, `packages/retrieval`, `packages/tool-registry`, `packages/policy-engine`, `apps/admin-studio`, `apps/worker`, `apps/demo-crm`, `apps/demo-hrms`
+- `apps/admin-studio` — Next.js control plane (Apps, Discovery/Tool Approval, Audit Logs, Security)
+- `apps/worker` — BullMQ async knowledge chunking and embedding ingestion worker
+- `apps/demo-crm` & `apps/demo-hrms` — Reference host apps with signed assertions and connectors
+- `packages/shared-types`, `packages/manifest`, `packages/policy-engine`, `packages/connector-contract`, `packages/retrieval`, `packages/tool-registry`, `packages/ai-core`, `packages/widget`, `packages/sdk`, `packages/telemetry`, `packages/test-fixtures`
 
 ## Prerequisites
 

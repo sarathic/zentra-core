@@ -1,6 +1,11 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
-import { VerifiedHostContextSchema, type VerifiedHostContext } from "@zentra/shared-types";
+import {
+  StudioRoleSchema,
+  VerifiedHostContextSchema,
+  type StudioRole,
+  type VerifiedHostContext,
+} from "@zentra/shared-types";
 
 const HostAssertionPayloadSchema = z.object({
   hostUserId: z.string().min(1).max(200),
@@ -94,4 +99,42 @@ export function verifyZentraSessionToken(
   }
   const { exp: _exp, ...context } = parsed;
   return VerifiedHostContextSchema.parse(context);
+}
+
+const StudioMemberJwtSchema = z.object({
+  studioMemberId: z.string().uuid(),
+  tenantId: z.string().uuid(),
+  email: z.string().email(),
+  role: StudioRoleSchema,
+  exp: z.number().int().positive(),
+});
+
+export interface VerifiedStudioMember {
+  studioMemberId: string;
+  tenantId: string;
+  email: string;
+  role: StudioRole;
+}
+
+export function signStudioMemberToken(
+  member: VerifiedStudioMember,
+  secret: string,
+  ttlSeconds = 3600,
+): string {
+  const exp = Math.floor(Date.now() / 1000) + ttlSeconds;
+  return createHs256Token({ ...member, exp }, secret);
+}
+
+export function verifyStudioMemberToken(
+  token: string,
+  secret: string,
+  nowSeconds = Math.floor(Date.now() / 1000),
+): VerifiedStudioMember {
+  const raw = verifyHs256(token, secret);
+  const parsed = StudioMemberJwtSchema.parse(raw);
+  if (parsed.exp <= nowSeconds) {
+    throw new Error("Studio token expired");
+  }
+  const { exp: _exp, ...member } = parsed;
+  return member;
 }

@@ -4,8 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "tsc -p tsconfig.json",
-    "dev": "tsx watch server.ts",
+    "build": "vite build",
+    "dev": "vite --port 5175",
+    "dev:server": "tsx watch server.ts",
     "lint": "eslint src server.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run"
@@ -13,14 +14,22 @@
   "dependencies": {
     "@zentra/connector-contract": "workspace:*",
     "@zentra/manifest": "workspace:*",
+    "@zentra/sdk": "workspace:*",
     "@zentra/tool-registry": "workspace:*",
-    "express": "^4.21.2"
+    "@zentra/widget": "workspace:*",
+    "express": "^4.21.2",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
   },
   "devDependencies": {
     "@types/express": "^5.0.0",
     "@types/node": "^22.10.2",
+    "@types/react": "^19.0.2",
+    "@types/react-dom": "^19.0.2",
+    "@vitejs/plugin-react": "^4.3.4",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2",
+    "vite": "^6.0.6",
     "vitest": "^2.1.8"
   }
 }
