@@ -4,6 +4,7 @@ import { HRMS_MODULES } from "./hrms-manifest.js";
 import "./styles.css";
 
 type HrmsRoute = "/" | "/attendance" | "/leave" | "/directory" | "/expenses";
+type ThemeMode = "light" | "dark" | "system";
 
 interface AttendanceRow {
   employeeId: string;
@@ -71,7 +72,41 @@ export function App() {
   const [editingExpId, setEditingExpId] = useState<string | null>(null);
   const [editingExpAmount, setEditingExpAmount] = useState("");
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [themeMode, setThemeMode] = useState<ThemeMode>("light");
   const zentraRef = useRef<ZentraClient | null>(null);
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem("zentra:hrms:theme");
+      if (saved === "light" || saved === "dark" || saved === "system") {
+        setThemeMode(saved);
+      }
+    } catch {
+      // ignore storage failure
+    }
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      window.localStorage.setItem("zentra:hrms:theme", themeMode);
+    } catch {
+      // ignore storage failure
+    }
+    const mq = window.matchMedia?.("(prefers-color-scheme: dark)");
+    const apply = () => {
+      const resolved = themeMode === "system" ? (mq?.matches ? "dark" : "light") : themeMode;
+      document.documentElement.dataset.theme = resolved;
+    };
+    apply();
+    zentraRef.current?.setThemeMode(themeMode);
+    if (mq) {
+      mq.addEventListener("change", apply);
+      return () => mq.removeEventListener("change", apply);
+    }
+    return undefined;
+  }, [themeMode]);
 
   const loadData = useCallback(async () => {
     try {
@@ -133,7 +168,7 @@ export function App() {
         "Approve expense exp-2",
         "Reject leave request lr-2",
       ],
-      theme: { accentColor: "#0f766e" },
+      theme: { mode: themeMode, accentColor: "#0f766e", accentTextColor: "#ffffff" },
       onActionExecuted: () => {
         void loadData();
       },
@@ -362,12 +397,22 @@ export function App() {
 
   return (
     <div className="hrms-shell">
-      <aside className="hrms-sidebar">
-        <div style={{ display: "flex", alignItems: "center", gap: "10px", padding: "4px 6px 14px", borderBottom: "1px solid #e2e8f0" }}>
-          <div style={{ width: "32px", height: "32px", borderRadius: "8px", background: "#0f766e", color: "#ffffff", display: "grid", placeItems: "center", fontWeight: 700, fontSize: "15px" }}>H</div>
+      <div className="hrms-mobile-bar">
+        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+          <div style={{ width: "26px", height: "26px", borderRadius: "7px", background: "var(--hrms-accent)", color: "#ffffff", display: "grid", placeItems: "center", fontWeight: 800, fontSize: "13px" }}>H</div>
+          <span style={{ fontWeight: 600, fontSize: "14px", color: "var(--hrms-text)" }}>Acme HRMS</span>
+        </div>
+        <button type="button" className="hrms-btn-ghost" onClick={() => setMobileNavOpen((v) => !v)}>
+          {mobileNavOpen ? "Close Menu" : "Menu"}
+        </button>
+      </div>
+
+      <aside className={`hrms-sidebar ${mobileNavOpen ? "open" : ""}`}>
+        <div style={{ display: "flex", alignItems: "center", gap: "10px", padding: "4px 6px 14px", borderBottom: "1px solid var(--hrms-border)" }}>
+          <div style={{ width: "30px", height: "30px", borderRadius: "9px", background: "var(--hrms-accent)", color: "#ffffff", display: "grid", placeItems: "center", fontWeight: 800, fontSize: "15px" }}>H</div>
           <div>
-            <div style={{ fontWeight: 700, fontSize: "14px", color: "#0f172a" }}>Acme HRMS</div>
-            <div style={{ fontSize: "11px", color: "#64748b" }}>People Operations</div>
+            <div style={{ fontWeight: 600, fontSize: "14px", color: "var(--hrms-text)", letterSpacing: "-0.02em" }}>Acme HRMS</div>
+            <div style={{ fontSize: "11px", color: "var(--hrms-muted)" }}>People Operations</div>
           </div>
         </div>
 
@@ -382,20 +427,23 @@ export function App() {
             <button
               key={path}
               type="button"
-              onClick={() => navigate(path)}
+              onClick={() => {
+                navigate(path);
+                setMobileNavOpen(false);
+              }}
               className={`hrms-nav-btn ${route === path ? "active" : ""}`}
             >
-              <span style={{ width: "6px", height: "6px", borderRadius: "9999px", background: route === path ? "#0f766e" : "#cbd5e1" }} />
+              <span style={{ width: "6px", height: "6px", borderRadius: "9999px", background: route === path ? "var(--hrms-accent)" : "var(--hrms-border-strong)" }} />
               {label}
             </button>
           ))}
         </nav>
 
-        <div style={{ marginTop: "auto", padding: "12px", borderRadius: "10px", background: "#f8fafc", border: "1px solid #e2e8f0", fontSize: "12px" }}>
-          <div style={{ color: "#64748b", fontSize: "11px", fontWeight: 600, marginBottom: "6px" }}>Granted Permissions</div>
+        <div style={{ marginTop: "auto", padding: "12px", borderRadius: "12px", background: "var(--hrms-elevated)", border: "1px solid var(--hrms-border)", fontSize: "12px" }}>
+          <div style={{ color: "var(--hrms-muted)", fontSize: "11px", fontWeight: 600, marginBottom: "6px" }}>Granted Permissions</div>
           <div style={{ display: "flex", gap: "4px", flexWrap: "wrap" }}>
             {perms.map((p) => (
-              <span key={p} style={{ fontSize: "11px", padding: "2px 7px", borderRadius: "9999px", background: "#f0fdfa", color: "#0f766e", border: "1px solid #99f6e4", fontFamily: "JetBrains Mono, monospace" }}>
+              <span key={p} style={{ fontSize: "10.5px", padding: "2px 8px", borderRadius: "9999px", background: "var(--hrms-accent-soft)", color: "var(--hrms-accent-ink)", border: "1px solid var(--hrms-accent-border)", fontFamily: "JetBrains Mono, monospace" }}>
                 {p}
               </span>
             ))}
@@ -406,8 +454,8 @@ export function App() {
       <div className="hrms-main-wrap">
         <header className="hrms-topbar">
           <div>
-            <div style={{ fontSize: "11px", color: "#64748b", fontWeight: 500 }}>Acme Corp / People Workspace</div>
-            <div style={{ fontSize: "16px", fontWeight: 700, color: "#0f172a" }}>
+            <div style={{ fontSize: "11px", color: "var(--hrms-muted)", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.08em" }}>Acme Corp / People Workspace</div>
+            <div style={{ fontSize: "18px", fontWeight: 600, color: "var(--hrms-text)", letterSpacing: "-0.02em" }}>
               {route === "/"
                 ? "People Overview"
                 : route === "/attendance"
@@ -420,18 +468,33 @@ export function App() {
             </div>
           </div>
 
-          <label style={{ fontSize: "13px", color: "#334155", fontWeight: 500, display: "flex", alignItems: "center", gap: "8px" }}>
-            Role:{" "}
-            <select
-              value={persona}
-              onChange={(e) => setPersona(e.target.value as "employee" | "manager")}
-              className="hrms-input"
-              style={{ padding: "6px 10px" }}
-            >
-              <option value="employee">Employee (Maya Patel · emp-101)</option>
-              <option value="manager">Manager (Elena Vance · mgr-1)</option>
-            </select>
-          </label>
+          <div style={{ display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
+            <div className="hrms-theme-switch" role="group" aria-label="Theme preference">
+              {(["light", "dark", "system"] as const).map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => setThemeMode(mode)}
+                  className={`hrms-theme-btn ${themeMode === mode ? "active" : ""}`}
+                >
+                  {mode[0]!.toUpperCase() + mode.slice(1)}
+                </button>
+              ))}
+            </div>
+
+            <label style={{ fontSize: "13px", color: "var(--hrms-secondary)", fontWeight: 500, display: "flex", alignItems: "center", gap: "8px" }}>
+              Role:{" "}
+              <select
+                value={persona}
+                onChange={(e) => setPersona(e.target.value as "employee" | "manager")}
+                className="hrms-input"
+                style={{ padding: "6px 10px" }}
+              >
+                <option value="employee">Employee (Maya Patel · emp-101)</option>
+                <option value="manager">Manager (Elena Vance · mgr-1)</option>
+              </select>
+            </label>
+          </div>
         </header>
 
         <div className="hrms-content">
@@ -446,32 +509,33 @@ export function App() {
             </div>
             <div className="hrms-card">
               <div style={kpiLabel}>Pending Leave Requests</div>
-              <div style={{ ...kpiValue, color: "#b45309" }}>{pendingLeaveCount}</div>
+              <div style={{ ...kpiValue, color: "var(--hrms-warn-text)" }}>{pendingLeaveCount}</div>
             </div>
             <div className="hrms-card">
               <div style={kpiLabel}>PTO Balance</div>
-              <div style={{ ...kpiValue, color: "#0f766e" }}>{selfProfile?.ptoRemainingDays ?? 12}d</div>
+              <div style={{ ...kpiValue, color: "var(--hrms-accent-ink)" }}>{selfProfile?.ptoRemainingDays ?? 12}d</div>
             </div>
             <div className="hrms-card">
               <div style={kpiLabel}>Access Scope</div>
-              <div style={{ ...kpiValue, fontSize: "17px", color: "#0f172a" }}>{persona === "manager" ? "Team Manager" : "Self-Service"}</div>
+              <div style={{ ...kpiValue, fontSize: "17px" }}>{persona === "manager" ? "Team Manager" : "Self-Service"}</div>
             </div>
           </section>
 
           {feedback && (
-            <div style={{ marginBottom: "16px", padding: "10px 14px", borderRadius: "8px", background: "#f0fdfa", border: "1px solid #99f6e4", color: "#115e59", fontSize: "13px", fontWeight: 500 }}>
-              {feedback}
+            <div style={{ marginBottom: "16px", padding: "10px 14px", borderRadius: "10px", background: "var(--hrms-accent-soft)", border: "1px solid var(--hrms-accent-border)", color: "var(--hrms-accent-ink)", fontSize: "13px", fontWeight: 500, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <span>{feedback}</span>
+              <button type="button" onClick={() => setFeedback(null)} style={{ background: "transparent", border: "none", color: "inherit", cursor: "pointer", fontSize: "15px" }}>×</button>
             </div>
           )}
 
           <main data-testid="hrms-view" className="hrms-card" style={{ padding: "22px" }}>
             {route === "/" && (
               <div>
-                <h2 style={{ marginTop: 0, fontSize: "17px", color: "#0f172a" }}>Welcome to Acme HRMS</h2>
-                <p style={{ color: "#475569", fontSize: "14px", lineHeight: 1.6 }}>
-                  Open the <strong style={{ color: "#0f766e" }}>ZENTRA</strong> assistant (`Alt+Z`) to test user-scoped reads and role-gated approvals:
+                <h2 style={{ marginTop: 0, fontSize: "17px", color: "var(--hrms-text)", letterSpacing: "-0.015em" }}>Welcome to Acme HRMS</h2>
+                <p style={{ color: "var(--hrms-secondary)", fontSize: "14px", lineHeight: 1.6 }}>
+                  Open the <strong style={{ color: "var(--hrms-accent-ink)" }}>ZENTRA</strong> assistant (`Alt+Z`) to test user-scoped reads and role-gated approvals:
                 </p>
-                <ul style={{ fontSize: "14px", lineHeight: 1.85, color: "#334155" }}>
+                <ul style={{ fontSize: "13.5px", lineHeight: 1.85, color: "var(--hrms-secondary)" }}>
                   <li><strong>Navigation:</strong> <code>&quot;Where is attendance?&quot;</code> or <code>&quot;Open team directory&quot;</code></li>
                   <li><strong>User-Scoped R0 Read:</strong> <code>&quot;Show my attendance&quot;</code> or <code>&quot;Find employees in Engineering&quot;</code></li>
                   <li><strong>R1 Write:</strong> <code>&quot;Submit leave for holiday&quot;</code> or <code>&quot;Submit expense $180 for client travel&quot;</code></li>
@@ -485,17 +549,20 @@ export function App() {
                   <button type="button" onClick={() => void handleResetMock()} className="hrms-btn-ghost">
                     Reset Baseline Dataset
                   </button>
+                  <button type="button" onClick={() => zentraRef.current?.openWithPrompt("Show pending leave requests", true)} className="hrms-btn-ghost">
+                    Ask ZENTRA: Pending Leave
+                  </button>
                 </div>
 
-                <h3 style={{ marginTop: "22px", marginBottom: "10px", fontSize: "14px", color: "#0f172a" }}>Upcoming Company Holidays</h3>
+                <h3 style={{ marginTop: "22px", marginBottom: "10px", fontSize: "14px", color: "var(--hrms-text)" }}>Upcoming Company Holidays</h3>
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: "10px", fontSize: "13px" }}>
-                  <div style={{ padding: "11px 13px", borderRadius: "10px", background: "#f8fafc", border: "1px solid #e2e8f0" }}>
+                  <div style={{ padding: "12px 14px", borderRadius: "10px", background: "var(--hrms-elevated)", border: "1px solid var(--hrms-border)" }}>
                     <strong>2026-12-25 · Winter Holiday</strong>
-                    <div style={{ color: "#64748b", fontSize: "12px", marginTop: "2px" }}>Global Paid Holiday</div>
+                    <div style={{ color: "var(--hrms-muted)", fontSize: "12px", marginTop: "2px" }}>Global Paid Holiday</div>
                   </div>
-                  <div style={{ padding: "11px 13px", borderRadius: "10px", background: "#f8fafc", border: "1px solid #e2e8f0" }}>
+                  <div style={{ padding: "12px 14px", borderRadius: "10px", background: "var(--hrms-elevated)", border: "1px solid var(--hrms-border)" }}>
                     <strong>2027-01-01 · New Year&apos;s Day</strong>
-                    <div style={{ color: "#64748b", fontSize: "12px", marginTop: "2px" }}>Global Paid Holiday</div>
+                    <div style={{ color: "var(--hrms-muted)", fontSize: "12px", marginTop: "2px" }}>Global Paid Holiday</div>
                   </div>
                 </div>
               </div>
@@ -504,11 +571,12 @@ export function App() {
           {route === "/attendance" && (
             <div>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "12px", marginBottom: "14px", flexWrap: "wrap" }}>
-                <h2 style={{ margin: 0 }}>My Attendance</h2>
-                <button type="button" onClick={() => void handleClockIn()} style={primaryBtnStyle}>
+                <h2 style={{ margin: 0, fontSize: "17px", color: "var(--hrms-text)" }}>My Attendance</h2>
+                <button type="button" onClick={() => void handleClockIn()} className="hrms-btn-primary">
                   Clock In Today
                 </button>
               </div>
+              <div className="hrms-table-wrap">
               <table className="hrms-table">
                 <thead>
                   <tr>
@@ -520,21 +588,22 @@ export function App() {
                 </thead>
                 <tbody>
                   {attendance.map((rec) => (
-                    <tr key={`${rec.employeeId}-${rec.month}`} style={trStyle}>
-                      <td style={tdStyle}><strong>{rec.employeeName}</strong> ({rec.employeeId})</td>
-                      <td style={tdStyle}>{rec.month}</td>
-                      <td style={tdStyle}>{rec.daysPresent}</td>
-                      <td style={tdStyle}>{rec.daysAbsent}</td>
+                    <tr key={`${rec.employeeId}-${rec.month}`}>
+                      <td><strong>{rec.employeeName}</strong> <span style={{ color: "var(--hrms-muted)", fontSize: "11px" }}>({rec.employeeId})</span></td>
+                      <td>{rec.month}</td>
+                      <td style={{ fontVariantNumeric: "tabular-nums" }}>{rec.daysPresent}</td>
+                      <td style={{ fontVariantNumeric: "tabular-nums" }}>{rec.daysAbsent}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
+              </div>
             </div>
           )}
 
           {route === "/leave" && (
             <div>
-              <h2 style={{ marginTop: 0 }}>Leave Management</h2>
+              <h2 style={{ marginTop: 0, fontSize: "17px", color: "var(--hrms-text)" }}>Leave Management</h2>
 
               <form onSubmit={(e) => void handleSubmitLeave(e)} style={formPanelStyle}>
                 <input
@@ -558,9 +627,10 @@ export function App() {
                   onChange={(e) => setNewLeave({ ...newLeave, reason: e.target.value })}
                   style={{ ...inputStyle, flex: 1, minWidth: "180px" }}
                 />
-                <button type="submit" style={primaryBtnStyle}>Submit Leave</button>
+                <button type="submit" className="hrms-btn-primary">Submit Leave</button>
               </form>
 
+              <div className="hrms-table-wrap">
               <table className="hrms-table">
                 <thead>
                   <tr>
@@ -583,39 +653,46 @@ export function App() {
                           <span
                             style={{
                               fontSize: "11px",
-                              fontWeight: 700,
+                              fontWeight: 600,
                               padding: "3px 9px",
                               borderRadius: "9999px",
-                              background: lr.status === "approved" ? "#dcfce7" : lr.status === "rejected" ? "#fee2e2" : "#fef3c7",
-                              color: lr.status === "approved" ? "#166534" : lr.status === "rejected" ? "#991b1b" : "#92400e",
+                              background: lr.status === "approved" ? "var(--hrms-ok-bg)" : lr.status === "rejected" ? "var(--hrms-err-bg)" : "var(--hrms-warn-bg)",
+                              color: lr.status === "approved" ? "var(--hrms-ok-text)" : lr.status === "rejected" ? "var(--hrms-err-text)" : "var(--hrms-warn-text)",
+                              border: lr.status === "approved" ? "1px solid var(--hrms-ok-border)" : lr.status === "rejected" ? "1px solid var(--hrms-err-border)" : "1px solid var(--hrms-warn-border)",
                             }}
                           >
                             {lr.status.toUpperCase()}
                           </span>
                       </td>
-                      <td style={tdStyle}>
-                        {lr.status === "pending" && (
-                          <div style={{ display: "flex", gap: "6px" }}>
-                            <button type="button" onClick={() => void handleApproveLeave(lr.id)} style={ghostBtnStyle}>
-                              Approve
-                            </button>
-                            <button type="button" onClick={() => void handleRejectLeave(lr.id)} style={ghostBtnStyle}>
-                              Reject
-                            </button>
-                          </div>
-                        )}
+                      <td>
+                        <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+                          {lr.status === "pending" && (
+                            <>
+                              <button type="button" onClick={() => void handleApproveLeave(lr.id)} className="hrms-btn-ghost">
+                                Approve
+                              </button>
+                              <button type="button" onClick={() => void handleRejectLeave(lr.id)} className="hrms-btn-ghost">
+                                Reject
+                              </button>
+                            </>
+                          )}
+                          <button type="button" onClick={() => zentraRef.current?.openWithPrompt(`Approve leave request ${lr.id}`)} className="hrms-btn-ghost">
+                            Ask AI
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
+              </div>
             </div>
           )}
 
           {route === "/directory" && (
             <div>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "12px", marginBottom: "16px", flexWrap: "wrap" }}>
-                <h2 style={{ margin: 0 }}>Team Directory</h2>
+                <h2 style={{ margin: 0, fontSize: "17px", color: "var(--hrms-text)" }}>Team Directory</h2>
                 <input
                   type="search"
                   placeholder="Search by name, department, location..."
@@ -624,6 +701,7 @@ export function App() {
                   style={{ ...inputStyle, minWidth: "240px" }}
                 />
               </div>
+              <div className="hrms-table-wrap">
               <table className="hrms-table">
                 <thead>
                   <tr>
@@ -638,9 +716,9 @@ export function App() {
                 <tbody>
                   {visibleDirectory.map((emp) => (
                     <tr key={emp.id}>
-                      <td><strong>{emp.name}</strong> <span style={{ color: "#64748b", fontSize: "11px" }}>({emp.id})</span></td>
-                      <td style={tdStyle}>{emp.title}</td>
-                      <td style={tdStyle}>
+                      <td><strong>{emp.name}</strong> <span style={{ color: "var(--hrms-muted)", fontSize: "11px" }}>({emp.id})</span></td>
+                      <td>{emp.title}</td>
+                      <td>
                         {editingEmpId === emp.id ? (
                           <input
                             value={editingEmpDraft.department}
@@ -651,7 +729,7 @@ export function App() {
                           emp.department
                         )}
                       </td>
-                      <td style={tdStyle}>
+                      <td>
                         {editingEmpId === emp.id ? (
                           <input
                             value={editingEmpDraft.location}
@@ -662,7 +740,7 @@ export function App() {
                           emp.location
                         )}
                       </td>
-                      <td style={tdStyle}>
+                      <td style={{ fontVariantNumeric: "tabular-nums" }}>
                         {editingEmpId === emp.id ? (
                           <input
                             type="number"
@@ -675,11 +753,11 @@ export function App() {
                           `${emp.ptoRemainingDays}d`
                         )}
                       </td>
-                      <td style={tdStyle}>
+                      <td>
                         {editingEmpId === emp.id ? (
                           <div style={{ display: "flex", gap: "6px" }}>
-                            <button type="button" onClick={() => void handleSaveEmployeeEdit(emp.id)} style={primaryBtnStyle}>Save</button>
-                            <button type="button" onClick={() => setEditingEmpId(null)} style={ghostBtnStyle}>Cancel</button>
+                            <button type="button" onClick={() => void handleSaveEmployeeEdit(emp.id)} className="hrms-btn-primary" style={{ padding: "5px 11px", fontSize: "12px" }}>Save</button>
+                            <button type="button" onClick={() => setEditingEmpId(null)} className="hrms-btn-ghost">Cancel</button>
                           </div>
                         ) : (
                           <button
@@ -692,7 +770,7 @@ export function App() {
                                 ptoRemainingDays: String(emp.ptoRemainingDays),
                               });
                             }}
-                            style={ghostBtnStyle}
+                            className="hrms-btn-ghost"
                           >
                             Edit
                           </button>
@@ -702,12 +780,13 @@ export function App() {
                   ))}
                 </tbody>
               </table>
+              </div>
             </div>
           )}
 
           {route === "/expenses" && (
             <div>
-              <h2 style={{ marginTop: 0 }}>Expense Claims</h2>
+              <h2 style={{ marginTop: 0, fontSize: "17px", color: "var(--hrms-text)" }}>Expense Claims</h2>
               <form onSubmit={(e) => void handleSubmitExpense(e)} style={formPanelStyle}>
                 <select
                   value={newExpense.category}
@@ -734,9 +813,10 @@ export function App() {
                   onChange={(e) => setNewExpense({ ...newExpense, description: e.target.value })}
                   style={{ ...inputStyle, flex: 1, minWidth: "200px" }}
                 />
-                <button type="submit" style={primaryBtnStyle}>Submit Expense</button>
+                <button type="submit" className="hrms-btn-primary">Submit Expense</button>
               </form>
 
+              <div className="hrms-table-wrap">
               <table className="hrms-table">
                 <thead>
                   <tr>
@@ -751,10 +831,10 @@ export function App() {
                 <tbody>
                   {expenses.map((exp) => (
                     <tr key={exp.id}>
-                      <td><strong>{exp.description}</strong> <span style={{ color: "#64748b", fontSize: "11px" }}>({exp.id})</span></td>
+                      <td><strong>{exp.description}</strong> <span style={{ color: "var(--hrms-muted)", fontSize: "11px" }}>({exp.id})</span></td>
                       <td>{exp.employeeName}</td>
                       <td>{exp.category}</td>
-                      <td>
+                      <td style={{ fontVariantNumeric: "tabular-nums" }}>
                         {editingExpId === exp.id ? (
                           <input
                             type="number"
@@ -768,17 +848,17 @@ export function App() {
                         )}
                       </td>
                       <td>
-                        <span style={{ fontSize: "11px", fontWeight: 700, padding: "3px 9px", borderRadius: "9999px", background: exp.status === "approved" ? "#dcfce7" : exp.status === "rejected" ? "#fee2e2" : "#fef3c7", color: exp.status === "approved" ? "#166534" : exp.status === "rejected" ? "#991b1b" : "#92400e" }}>
+                        <span style={{ fontSize: "11px", fontWeight: 600, padding: "3px 9px", borderRadius: "9999px", background: exp.status === "approved" ? "var(--hrms-ok-bg)" : exp.status === "rejected" ? "var(--hrms-err-bg)" : "var(--hrms-warn-bg)", color: exp.status === "approved" ? "var(--hrms-ok-text)" : exp.status === "rejected" ? "var(--hrms-err-text)" : "var(--hrms-warn-text)", border: exp.status === "approved" ? "1px solid var(--hrms-ok-border)" : exp.status === "rejected" ? "1px solid var(--hrms-err-border)" : "1px solid var(--hrms-warn-border)" }}>
                           {exp.status.toUpperCase()}
                         </span>
                       </td>
-                      <td style={tdStyle}>
-                        {exp.status === "pending" && (
-                          <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
-                            {editingExpId === exp.id ? (
+                      <td>
+                        <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+                          {exp.status === "pending" && (
+                            editingExpId === exp.id ? (
                               <>
-                                <button type="button" onClick={() => void handleSaveExpenseEdit(exp.id)} style={primaryBtnStyle}>Save</button>
-                                <button type="button" onClick={() => setEditingExpId(null)} style={ghostBtnStyle}>Cancel</button>
+                                <button type="button" onClick={() => void handleSaveExpenseEdit(exp.id)} className="hrms-btn-primary" style={{ padding: "5px 11px", fontSize: "12px" }}>Save</button>
+                                <button type="button" onClick={() => setEditingExpId(null)} className="hrms-btn-ghost">Cancel</button>
                               </>
                             ) : (
                               <>
@@ -788,25 +868,29 @@ export function App() {
                                     setEditingExpId(exp.id);
                                     setEditingExpAmount(String(exp.amountUsd));
                                   }}
-                                  style={ghostBtnStyle}
+                                  className="hrms-btn-ghost"
                                 >
                                   Edit
                                 </button>
-                                <button type="button" onClick={() => void handleApproveExpense(exp.id)} style={ghostBtnStyle}>
+                                <button type="button" onClick={() => void handleApproveExpense(exp.id)} className="hrms-btn-ghost">
                                   Approve
                                 </button>
-                                <button type="button" onClick={() => void handleRejectExpense(exp.id)} style={ghostBtnStyle}>
+                                <button type="button" onClick={() => void handleRejectExpense(exp.id)} className="hrms-btn-ghost">
                                   Reject
                                 </button>
                               </>
-                            )}
-                          </div>
-                        )}
+                            )
+                          )}
+                          <button type="button" onClick={() => zentraRef.current?.openWithPrompt(`Approve expense ${exp.id}`)} className="hrms-btn-ghost">
+                            Ask AI
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
+              </div>
             </div>
           )}
           </main>
@@ -822,40 +906,18 @@ const formPanelStyle: React.CSSProperties = {
   flexWrap: "wrap",
   marginBottom: "16px",
   padding: "12px",
-  background: "#f8fafc",
-  borderRadius: "10px",
-  border: "1px solid #e2e8f0",
+  background: "var(--hrms-elevated)",
+  borderRadius: "12px",
+  border: "1px solid var(--hrms-border)",
 };
-const trStyle: React.CSSProperties = { borderBottom: "1px solid #f1f5f9" };
-const kpiLabel: React.CSSProperties = { fontSize: "11px", color: "#64748b", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.04em" };
-const kpiValue: React.CSSProperties = { fontSize: "24px", fontWeight: 700, marginTop: "6px", color: "#0f172a", fontVariantNumeric: "tabular-nums" };
+const kpiLabel: React.CSSProperties = { fontSize: "11px", color: "var(--hrms-muted)", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.06em" };
+const kpiValue: React.CSSProperties = { fontSize: "24px", fontWeight: 600, marginTop: "6px", color: "var(--hrms-text)", fontVariantNumeric: "tabular-nums", letterSpacing: "-0.02em" };
 const inputStyle: React.CSSProperties = {
-  padding: "8px 11px",
-  borderRadius: "8px",
-  border: "1px solid #cbd5e1",
+  padding: "8px 12px",
+  borderRadius: "9px",
+  border: "1px solid var(--hrms-border-strong)",
   fontSize: "13px",
-  background: "#ffffff",
-  color: "#0f172a",
+  background: "var(--hrms-elevated)",
+  color: "var(--hrms-text)",
   outline: "none",
 };
-const primaryBtnStyle: React.CSSProperties = {
-  padding: "8px 14px",
-  borderRadius: "8px",
-  border: "none",
-  background: "#0f766e",
-  color: "#ffffff",
-  fontWeight: 600,
-  fontSize: "13px",
-  cursor: "pointer",
-};
-const ghostBtnStyle: React.CSSProperties = {
-  padding: "5px 11px",
-  borderRadius: "7px",
-  border: "1px solid #cbd5e1",
-  background: "#ffffff",
-  color: "#334155",
-  fontSize: "12px",
-  fontWeight: 500,
-  cursor: "pointer",
-};
-const tdStyle: React.CSSProperties = { padding: "11px 8px", color: "#0f172a" };

@@ -15,6 +15,7 @@ import {
   type WidgetQuickCommand,
   type WidgetReasoningStep,
   type WidgetStructuredResult,
+  type WidgetThemeMode,
   type ZentraWidgetElement,
 } from "@zentra/widget";
 
@@ -25,7 +26,9 @@ export interface ZentraInitConfig {
   apiBaseUrl: string;
   getHostAssertion: () => Promise<string>;
   theme?: {
+    mode?: WidgetThemeMode;
     accentColor?: string;
+    accentTextColor?: string;
     backgroundColor?: string;
     textColor?: string;
   };
@@ -430,8 +433,14 @@ export class ZentraClient {
     if (this.pageContext.routePath) {
       el.currentRouteLabel = this.pageContext.routePath;
     }
+    if (this.config.theme?.mode) {
+      el.themeMode = this.config.theme.mode;
+    }
     if (this.config.theme?.accentColor) {
       el.style.setProperty("--zentra-accent", this.config.theme.accentColor);
+    }
+    if (this.config.theme?.accentTextColor) {
+      el.style.setProperty("--zentra-accent-text", this.config.theme.accentTextColor);
     }
     if (this.config.theme?.backgroundColor) {
       el.style.setProperty("--zentra-bg", this.config.theme.backgroundColor);
@@ -479,6 +488,28 @@ export class ZentraClient {
     if (this.widgetElement) {
       this.widgetElement.remove();
       this.widgetElement = null;
+    }
+  }
+
+  /** Updates the mounted widget's color theme mode ('light' | 'dark' | 'system'). */
+  setThemeMode(mode: WidgetThemeMode): void {
+    if (this.widgetElement) {
+      this.widgetElement.themeMode = mode;
+    }
+  }
+
+  /** Opens the mounted widget and optionally prefills or sends a contextual prompt. */
+  openWithPrompt(prompt?: string, autoSend = false): void {
+    if (!this.widgetElement) {
+      return;
+    }
+    this.widgetElement.open = true;
+    if (prompt && prompt.trim()) {
+      if (autoSend) {
+        void this.handleWidgetSend(this.widgetElement, prompt.trim());
+      } else {
+        this.widgetElement.draft = prompt.trim();
+      }
     }
   }
 

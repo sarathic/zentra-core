@@ -50,9 +50,13 @@ export interface WidgetMessage {
   feedbackGiven?: "up" | "down";
 }
 
+export type WidgetThemeMode = "light" | "dark" | "system";
+
 export class ZentraWidgetElement extends LitElement {
   static override properties = {
     open: { type: Boolean, reflect: true },
+    expanded: { type: Boolean, reflect: true },
+    themeMode: { type: String },
     titleText: { type: String },
     welcomeMessage: { type: String },
     currentRouteLabel: { type: String },
@@ -64,9 +68,12 @@ export class ZentraWidgetElement extends LitElement {
     draft: { state: true },
     thinkingPhase: { state: true },
     copiedId: { state: true },
+    selectedSlashIndex: { state: true },
   };
 
   declare open: boolean;
+  declare expanded: boolean;
+  declare themeMode: WidgetThemeMode;
   declare titleText: string;
   declare welcomeMessage: string;
   declare currentRouteLabel: string;
@@ -78,15 +85,19 @@ export class ZentraWidgetElement extends LitElement {
   declare draft: string;
   declare thinkingPhase: number;
   declare copiedId: string;
+  declare selectedSlashIndex: number;
 
   private thinkingTimer: ReturnType<typeof setInterval> | null = null;
+  private themeMediaQuery: MediaQueryList | null = null;
 
   constructor() {
     super();
     this.open = false;
+    this.expanded = false;
+    this.themeMode = "light";
     this.titleText = "ZENTRA AI";
     this.welcomeMessage =
-      "Hi! I am your embedded ZENTRA companion. Ask where features live, inspect live data, or prepare safe actions.";
+      "Embedded ZENTRA Copilot. Ask where features live, inspect live workspace data, or run policy-checked actions.";
     this.currentRouteLabel = "";
     this.loading = false;
     this.errorText = "";
@@ -102,24 +113,60 @@ export class ZentraWidgetElement extends LitElement {
     this.draft = "";
     this.thinkingPhase = 0;
     this.copiedId = "";
+    this.selectedSlashIndex = 0;
   }
 
   static override styles = css`
     :host {
-      --zentra-accent: #1d4ed8;
+      --zentra-accent: #4f46e5;
       --zentra-accent-2: #0ea5e9;
       --zentra-accent-text: #ffffff;
       --zentra-bg: #ffffff;
       --zentra-surface: #f8fafc;
+      --zentra-elevated: #f1f5f9;
       --zentra-border: #e2e8f0;
+      --zentra-border-strong: #cbd5e1;
       --zentra-text: #0f172a;
       --zentra-muted: #64748b;
+      --zentra-header-bg: linear-gradient(135deg, #0f172a, var(--zentra-accent) 165%);
+      --zentra-header-text: #ffffff;
+      --zentra-header-muted: rgba(255, 255, 255, 0.8);
+      --zentra-think-bg: #eef2ff;
+      --zentra-think-border: #c7d2fe;
+      --zentra-think-text: #312e81;
+      --zentra-confirm-bg: #fffbeb;
+      --zentra-confirm-border: #f59e0b;
+      --zentra-confirm-text: #451a03;
+      --zentra-shadow: 0 22px 54px -14px rgba(15, 23, 42, 0.24), 0 4px 16px -4px rgba(15, 23, 42, 0.08);
       position: fixed;
       right: 24px;
       bottom: 24px;
       z-index: 9999;
       font-family: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
       color: var(--zentra-text);
+    }
+
+    :host([data-theme="dark"]) {
+      --zentra-accent: #6366f1;
+      --zentra-accent-2: #38bdf8;
+      --zentra-accent-text: #ffffff;
+      --zentra-bg: #0b0e14;
+      --zentra-surface: #111622;
+      --zentra-elevated: #171d2c;
+      --zentra-border: rgba(255, 255, 255, 0.09);
+      --zentra-border-strong: rgba(255, 255, 255, 0.16);
+      --zentra-text: #f8fafc;
+      --zentra-muted: #94a3b8;
+      --zentra-header-bg: linear-gradient(135deg, #0b0f1a, var(--zentra-accent) 190%);
+      --zentra-header-text: #f8fafc;
+      --zentra-header-muted: rgba(226, 232, 240, 0.78);
+      --zentra-think-bg: rgba(99, 102, 241, 0.14);
+      --zentra-think-border: rgba(99, 102, 241, 0.35);
+      --zentra-think-text: #e0e7ff;
+      --zentra-confirm-bg: rgba(245, 158, 11, 0.1);
+      --zentra-confirm-border: rgba(245, 158, 11, 0.45);
+      --zentra-confirm-text: #fef3c7;
+      --zentra-shadow: 0 32px 72px -14px rgba(0, 0, 0, 0.8), 0 0 0 1px rgba(255, 255, 255, 0.05);
     }
 
     @keyframes zentraSlideUp {
@@ -189,15 +236,20 @@ export class ZentraWidgetElement extends LitElement {
       padding: 0;
       border: 2px solid #ffffff;
       border-radius: 9999px;
-      background: linear-gradient(145deg, var(--zentra-accent), #0f172a 135%);
+      background: linear-gradient(145deg, var(--zentra-accent), #0f172a 140%);
       color: var(--zentra-accent-text);
       cursor: pointer;
       display: grid;
       place-items: center;
       box-shadow:
-        0 10px 28px -4px rgba(15, 23, 42, 0.35),
+        0 12px 28px -4px rgba(15, 23, 42, 0.35),
         0 4px 10px -2px rgba(15, 23, 42, 0.16);
       transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 180ms ease;
+    }
+
+    :host([data-theme="dark"]) .bot-launcher {
+      border-color: rgba(255, 255, 255, 0.22);
+      box-shadow: 0 16px 38px -6px rgba(0, 0, 0, 0.78);
     }
 
     .bot-launcher::after {
@@ -217,7 +269,7 @@ export class ZentraWidgetElement extends LitElement {
       transform: translateY(-2px) scale(1.04);
       box-shadow:
         0 16px 36px -6px rgba(15, 23, 42, 0.42),
-        0 6px 14px -2px rgba(15, 23, 42, 0.2);
+        0 0 18px -4px var(--zentra-accent);
     }
 
     .bot-launcher.thinking::before {
@@ -226,26 +278,26 @@ export class ZentraWidgetElement extends LitElement {
       inset: -6px;
       border-radius: 9999px;
       border: 2.5px solid transparent;
-      border-top-color: var(--zentra-accent-2);
-      border-right-color: var(--zentra-accent);
+      border-top-color: var(--zentra-accent);
+      border-right-color: var(--zentra-accent-2);
       animation: zentraOrbit 1s linear infinite;
     }
 
     .bot-badge {
       position: absolute;
-      top: -2px;
-      right: -2px;
-      width: 15px;
-      height: 15px;
+      top: -1px;
+      right: -1px;
+      width: 14px;
+      height: 14px;
       border-radius: 9999px;
       background: #22c55e;
-      border: 2px solid #ffffff;
+      border: 2px solid var(--zentra-bg);
       box-shadow: 0 0 0 2px rgba(34, 197, 94, 0.3);
     }
 
     .bot-svg {
-      width: 40px;
-      height: 40px;
+      width: 38px;
+      height: 38px;
       display: block;
     }
 
@@ -269,19 +321,23 @@ export class ZentraWidgetElement extends LitElement {
     }
 
     .panel {
-      width: min(430px, calc(100vw - 32px));
-      height: min(610px, calc(100vh - 104px));
+      width: min(432px, calc(100vw - 32px));
+      height: min(630px, calc(100vh - 104px));
       display: flex;
       flex-direction: column;
       background: var(--zentra-bg);
-      border: 1px solid rgba(15, 23, 42, 0.12);
-      border-radius: 16px;
-      box-shadow:
-        0 24px 56px -12px rgba(15, 23, 42, 0.24),
-        0 4px 16px -4px rgba(15, 23, 42, 0.08);
+      border: 1px solid var(--zentra-border-strong);
+      border-radius: 18px;
+      box-shadow: var(--zentra-shadow);
       overflow: hidden;
       margin-bottom: 14px;
       animation: zentraSlideUp 180ms cubic-bezier(0.16, 1, 0.3, 1);
+      transition: width 180ms cubic-bezier(0.16, 1, 0.3, 1), height 180ms cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .panel.expanded {
+      width: min(580px, calc(100vw - 32px));
+      height: min(740px, calc(100vh - 96px));
     }
 
     .header {
@@ -289,9 +345,9 @@ export class ZentraWidgetElement extends LitElement {
       align-items: center;
       justify-content: space-between;
       padding: 13px 16px;
-      background: linear-gradient(135deg, #0f172a, var(--zentra-accent) 160%);
-      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-      color: var(--zentra-accent-text);
+      background: var(--zentra-header-bg);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+      color: var(--zentra-header-text);
     }
 
     .header-left {
@@ -301,59 +357,73 @@ export class ZentraWidgetElement extends LitElement {
     }
 
     .header-bot {
-      width: 30px;
-      height: 30px;
-      border-radius: 9999px;
-      background: rgba(255, 255, 255, 0.16);
+      width: 32px;
+      height: 32px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.14);
+      border: 1px solid rgba(255, 255, 255, 0.2);
       display: grid;
       place-items: center;
     }
 
     .header-title {
-      font-size: 14px;
+      font-size: 13.5px;
       font-weight: 700;
+      letter-spacing: -0.015em;
       line-height: 1.2;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .studio-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 9999px;
+      background: #4ade80;
+      box-shadow: 0 0 8px #4ade80;
     }
 
     .header-sub {
       font-size: 11px;
-      opacity: 0.85;
+      color: var(--zentra-header-muted);
+      margin-top: 2px;
     }
 
     .header-actions {
       display: flex;
       align-items: center;
-      gap: 6px;
+      gap: 5px;
     }
 
     .reset-btn,
     .close-btn {
       background: rgba(255, 255, 255, 0.14);
-      border: none;
-      color: inherit;
-      font-size: 12px;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      color: var(--zentra-header-text);
+      font-size: 11px;
       font-weight: 600;
-      border-radius: 7px;
+      border-radius: 8px;
       cursor: pointer;
-      padding: 5px 9px;
+      padding: 5px 8px;
       transition: background 140ms ease;
     }
 
     .close-btn {
-      font-size: 16px;
+      font-size: 15px;
       line-height: 1;
       padding: 5px 9px;
     }
 
     .reset-btn:hover,
     .close-btn:hover {
-      background: rgba(255, 255, 255, 0.26);
+      background: rgba(255, 255, 255, 0.25);
     }
 
     .messages {
       flex: 1;
       overflow-y: auto;
-      padding: 14px;
+      padding: 16px;
       display: flex;
       flex-direction: column;
       gap: 12px;
@@ -362,27 +432,27 @@ export class ZentraWidgetElement extends LitElement {
     }
 
     .welcome-card {
-      background: #ffffff;
+      background: var(--zentra-bg);
       border: 1px solid var(--zentra-border);
-      border-radius: 12px;
-      padding: 14px;
-      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+      border-radius: 14px;
+      padding: 15px;
     }
 
     .welcome {
       font-size: 13px;
-      color: #475569;
+      color: var(--zentra-text);
+      opacity: 0.88;
       line-height: 1.55;
     }
 
     .prompts-label {
-      font-size: 11px;
+      font-size: 10.5px;
       font-weight: 700;
       text-transform: uppercase;
-      letter-spacing: 0.05em;
+      letter-spacing: 0.08em;
       color: var(--zentra-muted);
-      margin-top: 12px;
-      margin-bottom: 7px;
+      margin-top: 14px;
+      margin-bottom: 8px;
     }
 
     .prompts {
@@ -393,24 +463,24 @@ export class ZentraWidgetElement extends LitElement {
 
     .prompt-chip {
       font-size: 12px;
-      padding: 5px 11px;
+      padding: 6px 11px;
       border-radius: 9999px;
-      border: 1px solid var(--zentra-border);
+      border: 1px solid var(--zentra-border-strong);
       background: var(--zentra-surface);
-      color: #0f172a;
+      color: var(--zentra-text);
       cursor: pointer;
       transition: border-color 140ms ease, background 140ms ease;
     }
 
     .prompt-chip:hover {
       border-color: var(--zentra-accent);
-      background: #ffffff;
+      background: var(--zentra-elevated);
     }
 
     .msg {
       max-width: 92%;
-      padding: 10px 13px;
-      border-radius: 12px;
+      padding: 11px 13px;
+      border-radius: 13px;
       font-size: 13px;
       line-height: 1.55;
       white-space: pre-wrap;
@@ -421,17 +491,17 @@ export class ZentraWidgetElement extends LitElement {
       align-self: flex-end;
       background: var(--zentra-accent);
       color: var(--zentra-accent-text);
+      font-weight: 500;
       border-bottom-right-radius: 4px;
-      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.1);
+      box-shadow: 0 3px 10px -2px rgba(15, 23, 42, 0.16);
     }
 
     .msg.assistant {
       align-self: flex-start;
-      background: #ffffff;
+      background: var(--zentra-bg);
       border: 1px solid var(--zentra-border);
       color: var(--zentra-text);
       border-bottom-left-radius: 4px;
-      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
     }
 
     .thinking-card {
@@ -441,10 +511,10 @@ export class ZentraWidgetElement extends LitElement {
       gap: 10px;
       padding: 10px 13px;
       border-radius: 12px;
-      background: #eff6ff;
-      border: 1px solid #bfdbfe;
+      background: var(--zentra-think-bg);
+      border: 1px solid var(--zentra-think-border);
       font-size: 12px;
-      color: #1e3a8a;
+      color: var(--zentra-think-text);
       max-width: 90%;
     }
 
@@ -470,9 +540,9 @@ export class ZentraWidgetElement extends LitElement {
     }
 
     .structured-card {
-      margin-top: 9px;
-      border: 1px solid var(--zentra-border);
-      border-radius: 9px;
+      margin-top: 10px;
+      border: 1px solid var(--zentra-border-strong);
+      border-radius: 10px;
       overflow: hidden;
       background: var(--zentra-surface);
     }
@@ -480,15 +550,15 @@ export class ZentraWidgetElement extends LitElement {
     .structured-title {
       padding: 6px 10px;
       font-size: 11px;
-      font-weight: 700;
-      background: #f1f5f9;
+      font-weight: 600;
+      font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+      background: var(--zentra-elevated);
       border-bottom: 1px solid var(--zentra-border);
-      color: #334155;
-      letter-spacing: 0.01em;
+      color: var(--zentra-text);
     }
 
     .structured-row {
-      padding: 7px 10px;
+      padding: 8px 10px;
       font-size: 12px;
       border-bottom: 1px solid var(--zentra-border);
       display: flex;
@@ -501,8 +571,8 @@ export class ZentraWidgetElement extends LitElement {
     }
 
     .kv-pill {
-      font-size: 11px;
-      color: #1e293b;
+      font-size: 11.5px;
+      color: var(--zentra-text);
     }
 
     .kv-key {
@@ -511,7 +581,7 @@ export class ZentraWidgetElement extends LitElement {
     }
 
     .reasoning-details {
-      margin-top: 8px;
+      margin-top: 9px;
       font-size: 11px;
       color: var(--zentra-muted);
     }
@@ -520,26 +590,36 @@ export class ZentraWidgetElement extends LitElement {
       cursor: pointer;
       font-weight: 600;
       user-select: none;
-      color: #475569;
+      color: var(--zentra-text);
+      opacity: 0.85;
     }
 
     .reasoning-list {
-      margin-top: 5px;
-      padding: 7px 9px;
-      border-radius: 7px;
+      margin-top: 6px;
+      padding: 8px 10px;
+      border-radius: 8px;
       background: var(--zentra-surface);
       border: 1px solid var(--zentra-border);
       display: flex;
       flex-direction: column;
       gap: 4px;
+      font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
     }
 
     .step-allowed {
-      color: #15803d;
+      color: #16a34a;
+    }
+
+    :host([data-theme="dark"]) .step-allowed {
+      color: #4ade80;
     }
 
     .step-denied {
-      color: #b91c1c;
+      color: #dc2626;
+    }
+
+    :host([data-theme="dark"]) .step-denied {
+      color: #f87171;
     }
 
     .actions,
@@ -554,18 +634,24 @@ export class ZentraWidgetElement extends LitElement {
     .msg-footer {
       align-items: center;
       justify-content: flex-end;
-      border-top: 1px solid #f1f5f9;
-      padding-top: 7px;
+      border-top: 1px solid var(--zentra-border);
+      padding-top: 8px;
     }
 
     .mini-btn {
-      padding: 3px 8px;
+      padding: 3px 9px;
       font-size: 11px;
-      border-radius: 5px;
+      border-radius: 6px;
       border: 1px solid var(--zentra-border);
       background: var(--zentra-surface);
       color: var(--zentra-muted);
       cursor: pointer;
+      transition: border-color 120ms ease, color 120ms ease;
+    }
+
+    .mini-btn:hover {
+      color: var(--zentra-text);
+      border-color: var(--zentra-border-strong);
     }
 
     .mini-btn.active {
@@ -578,9 +664,9 @@ export class ZentraWidgetElement extends LitElement {
       padding: 6px 12px;
       font-size: 12px;
       font-weight: 600;
-      border-radius: 7px;
+      border-radius: 8px;
       border: 1px solid var(--zentra-accent);
-      background: rgba(29, 78, 216, 0.07);
+      background: transparent;
       color: var(--zentra-accent);
       cursor: pointer;
       transition: background 140ms ease, color 140ms ease;
@@ -593,19 +679,20 @@ export class ZentraWidgetElement extends LitElement {
 
     .confirm-card {
       margin-top: 10px;
-      padding: 11px;
-      border-radius: 10px;
-      border: 1px solid #f59e0b;
-      background: #fffbeb;
+      padding: 12px;
+      border-radius: 11px;
+      border: 1px solid var(--zentra-confirm-border);
+      background: var(--zentra-confirm-bg);
       font-size: 12px;
-      color: #451a03;
+      color: var(--zentra-confirm-text);
     }
 
     .confirm-header {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      margin-bottom: 6px;
+      margin-bottom: 7px;
+      gap: 8px;
     }
 
     .confirm-meta {
@@ -615,41 +702,41 @@ export class ZentraWidgetElement extends LitElement {
     .risk-badge {
       font-size: 10px;
       font-weight: 700;
-      padding: 2px 7px;
+      font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+      padding: 2px 8px;
       border-radius: 9999px;
-      background: #fef3c7;
-      border: 1px solid #f59e0b;
-      color: #92400e;
+      background: rgba(245, 158, 11, 0.2);
+      border: 1px solid var(--zentra-confirm-border);
     }
 
     .confirm-args {
-      margin: 4px 0 8px;
-      padding: 7px 8px;
-      border-radius: 6px;
-      background: #ffffff;
-      border: 1px solid #fde68a;
-      font-family: ui-monospace, SFMono-Regular, monospace;
+      margin: 4px 0 9px;
+      padding: 8px 9px;
+      border-radius: 7px;
+      background: var(--zentra-bg);
+      border: 1px solid var(--zentra-border-strong);
+      font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
       font-size: 11px;
       overflow-x: auto;
-      color: #0f172a;
+      color: var(--zentra-text);
     }
 
     .confirm-btn {
-      padding: 6px 12px;
-      border-radius: 6px;
+      padding: 6px 13px;
+      border-radius: 7px;
       border: none;
       background: var(--zentra-accent);
-      color: #ffffff;
+      color: var(--zentra-accent-text);
       font-size: 12px;
-      font-weight: 600;
+      font-weight: 700;
       cursor: pointer;
     }
 
     .reject-btn {
       padding: 6px 12px;
-      border-radius: 6px;
-      border: 1px solid var(--zentra-border);
-      background: #ffffff;
+      border-radius: 7px;
+      border: 1px solid var(--zentra-border-strong);
+      background: var(--zentra-bg);
       color: var(--zentra-text);
       font-size: 12px;
       font-weight: 500;
@@ -660,70 +747,85 @@ export class ZentraWidgetElement extends LitElement {
       display: inline-block;
       font-size: 11px;
       font-weight: 600;
-      padding: 2px 8px;
+      padding: 2px 9px;
       border-radius: 9999px;
-      background: #e2e8f0;
-      color: #334155;
+      background: var(--zentra-elevated);
+      color: var(--zentra-text);
     }
 
     .citation-tag {
       font-size: 11px;
       padding: 2px 8px;
-      border-radius: 5px;
+      border-radius: 6px;
       background: var(--zentra-surface);
       border: 1px solid var(--zentra-border);
-      color: #475569;
+      color: var(--zentra-muted);
     }
 
     .error {
-      padding: 8px 12px;
+      padding: 9px 12px;
       font-size: 12px;
-      color: #991b1b;
+      color: #b91c1c;
       background: #fef2f2;
       border-top: 1px solid #fecaca;
+    }
+
+    :host([data-theme="dark"]) .error {
+      color: #fecaca;
+      background: rgba(239, 68, 68, 0.14);
+      border-top: 1px solid rgba(239, 68, 68, 0.35);
     }
 
     .composer {
       display: flex;
       gap: 8px;
-      padding: 10px 12px;
+      padding: 11px 12px;
       border-top: 1px solid var(--zentra-border);
-      background: #ffffff;
+      background: var(--zentra-bg);
     }
 
     .input {
       flex: 1;
-      padding: 9px 11px;
+      padding: 9px 12px;
       font-size: 13px;
-      border-radius: 8px;
-      border: 1px solid #cbd5e1;
+      border-radius: 10px;
+      border: 1px solid var(--zentra-border-strong);
       background: var(--zentra-surface);
       color: var(--zentra-text);
       outline: none;
     }
 
+    .input::placeholder {
+      color: var(--zentra-muted);
+    }
+
     .send-btn {
       padding: 9px 15px;
       border: none;
-      border-radius: 8px;
+      border-radius: 10px;
       background: var(--zentra-accent);
       color: var(--zentra-accent-text);
       font-size: 13px;
       font-weight: 600;
       cursor: pointer;
+      transition: filter 140ms ease;
+    }
+
+    .send-btn:hover:not(:disabled) {
+      filter: brightness(1.06);
     }
 
     .send-btn:disabled {
-      opacity: 0.55;
+      opacity: 0.45;
       cursor: not-allowed;
     }
 
     .slash-menu {
       margin: 0 12px 6px;
-      border: 1px solid var(--zentra-border);
-      border-radius: 10px;
-      background: #ffffff;
-      box-shadow: 0 12px 30px rgba(15, 23, 42, 0.12);
+      border: 1px solid var(--zentra-border-strong);
+      border-radius: 11px;
+      background: var(--zentra-bg);
+      box-shadow: var(--zentra-shadow);
       overflow: hidden;
       display: flex;
       flex-direction: column;
@@ -734,9 +836,9 @@ export class ZentraWidgetElement extends LitElement {
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      padding: 8px 10px;
+      padding: 8px 11px;
       border: none;
-      border-bottom: 1px solid #f1f5f9;
+      border-bottom: 1px solid var(--zentra-border);
       background: transparent;
       color: var(--zentra-text);
       font-size: 12px;
@@ -748,12 +850,13 @@ export class ZentraWidgetElement extends LitElement {
       border-bottom: none;
     }
 
-    .slash-item:hover {
-      background: var(--zentra-surface);
+    .slash-item:hover,
+    .slash-item.active {
+      background: var(--zentra-elevated);
     }
 
     .slash-cmd {
-      font-family: ui-monospace, SFMono-Regular, monospace;
+      font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
       font-weight: 700;
       color: var(--zentra-accent);
     }
@@ -764,16 +867,17 @@ export class ZentraWidgetElement extends LitElement {
       top: 50%;
       transform: translateY(-50%) translateX(6px);
       background: #0f172a;
+      border: 1px solid rgba(255, 255, 255, 0.16);
       color: #ffffff;
       font-size: 11px;
       font-weight: 600;
-      padding: 5px 9px;
-      border-radius: 7px;
+      padding: 5px 10px;
+      border-radius: 8px;
       white-space: nowrap;
       opacity: 0;
       pointer-events: none;
       transition: opacity 150ms ease, transform 150ms ease;
-      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.2);
+      box-shadow: 0 8px 20px rgba(15, 23, 42, 0.3);
     }
 
     .bot-launcher:hover .bot-tooltip {
@@ -785,20 +889,34 @@ export class ZentraWidgetElement extends LitElement {
   private renderBotAvatar(sizeClass = "bot-svg") {
     return html`
       <svg class=${sizeClass} viewBox="0 0 64 64" fill="none" aria-hidden="true">
-        <line x1="32" y1="7" x2="32" y2="15" stroke="#ffffff" stroke-width="3" stroke-linecap="round" />
-        <circle cx="32" cy="6" r="4" fill="#fde047" />
+        <line x1="32" y1="7" x2="32" y2="15" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round" />
+        <circle cx="32" cy="6" r="3.8" fill="#fde047" />
         <rect x="12" y="15" width="40" height="32" rx="14" fill="#ffffff" />
         <rect x="17" y="21" width="30" height="17" rx="8" fill="#0f172a" />
-        <circle class="bot-eye" cx="26" cy="29.5" r="3.4" fill="#38bdf8" />
-        <circle class="bot-eye" cx="38" cy="29.5" r="3.4" fill="#38bdf8" />
-        <path d="M26 41.5 C28.5 44, 35.5 44, 38 41.5" stroke="#1d4ed8" stroke-width="2.5" stroke-linecap="round" />
-        <circle cx="10" cy="31" r="3.5" fill="#e0f2fe" />
-        <circle cx="54" cy="31" r="3.5" fill="#e0f2fe" />
+        <circle class="bot-eye" cx="26" cy="29.5" r="3.2" fill="#38bdf8" />
+        <circle class="bot-eye" cx="38" cy="29.5" r="3.2" fill="#38bdf8" />
+        <path d="M26 41.5 C28.5 44, 35.5 44, 38 41.5" stroke="#4f46e5" stroke-width="2.4" stroke-linecap="round" />
+        <circle cx="10" cy="31" r="3" fill="#e0e7ff" />
+        <circle cx="54" cy="31" r="3" fill="#e0e7ff" />
       </svg>
     `;
   }
 
+  private readonly applyResolvedTheme = (): void => {
+    const prefersDark =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-color-scheme: dark)").matches;
+    const resolved: "light" | "dark" =
+      this.themeMode === "system" ? (prefersDark ? "dark" : "light") : this.themeMode;
+    this.setAttribute("data-theme", resolved);
+  };
+
   override updated(changedProps: Map<string, unknown>): void {
+    if (changedProps.has("themeMode")) {
+      this.applyResolvedTheme();
+    }
+
     if (changedProps.has("loading")) {
       if (this.loading && !this.thinkingTimer) {
         this.thinkingPhase = 0;
@@ -828,8 +946,13 @@ export class ZentraWidgetElement extends LitElement {
 
   override connectedCallback(): void {
     super.connectedCallback();
+    this.applyResolvedTheme();
     if (typeof window !== "undefined") {
       window.addEventListener("keydown", this.handleWindowKeyDown);
+      if (typeof window.matchMedia === "function") {
+        this.themeMediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
+        this.themeMediaQuery.addEventListener("change", this.applyResolvedTheme);
+      }
     }
   }
 
@@ -838,14 +961,39 @@ export class ZentraWidgetElement extends LitElement {
     if (typeof window !== "undefined") {
       window.removeEventListener("keydown", this.handleWindowKeyDown);
     }
+    if (this.themeMediaQuery) {
+      this.themeMediaQuery.removeEventListener("change", this.applyResolvedTheme);
+      this.themeMediaQuery = null;
+    }
     if (this.thinkingTimer) {
       clearInterval(this.thinkingTimer);
       this.thinkingTimer = null;
     }
   }
 
+  private cycleThemeMode(): void {
+    const order: WidgetThemeMode[] = ["light", "dark", "system"];
+    const next = order[(order.indexOf(this.themeMode) + 1) % order.length] ?? "light";
+    this.themeMode = next;
+    this.dispatchEvent(
+      new CustomEvent("zentra-theme-change", { detail: { mode: next }, bubbles: true, composed: true }),
+    );
+  }
+
   private toggleOpen(): void {
     this.open = !this.open;
+  }
+
+  private toggleExpanded(): void {
+    this.expanded = !this.expanded;
+  }
+
+  private getFilteredCommands(): WidgetQuickCommand[] {
+    if (!this.draft.startsWith("/")) {
+      return [];
+    }
+    const prefix = this.draft.toLowerCase();
+    return this.quickCommands.filter((c) => c.command.toLowerCase().startsWith(prefix));
   }
 
   private handleReset(): void {
@@ -855,6 +1003,23 @@ export class ZentraWidgetElement extends LitElement {
   private handleKeyDown(event: KeyboardEvent): void {
     if (event.key === "Escape" && this.open) {
       this.open = false;
+      return;
+    }
+    const matches = this.getFilteredCommands();
+    if (matches.length > 0) {
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        this.selectedSlashIndex = (this.selectedSlashIndex + 1) % matches.length;
+      } else if (event.key === "ArrowUp") {
+        event.preventDefault();
+        this.selectedSlashIndex = (this.selectedSlashIndex - 1 + matches.length) % matches.length;
+      } else if (event.key === "Enter" && !event.shiftKey) {
+        const chosen = matches[this.selectedSlashIndex] ?? matches[0];
+        if (chosen && this.draft !== chosen.prompt) {
+          event.preventDefault();
+          this.runQuickCommand(chosen);
+        }
+      }
     }
   }
 
@@ -945,17 +1110,21 @@ export class ZentraWidgetElement extends LitElement {
       "Synthesizing grounded response…",
     ];
     const activeThinkingLabel = thinkingLabels[this.thinkingPhase] ?? thinkingLabels[0];
+    const slashMatches = this.getFilteredCommands();
 
     return html`
       <div class="launcher-wrap" @keydown=${this.handleKeyDown}>
         ${this.open
           ? html`
-              <section class="panel" role="dialog" aria-label=${this.titleText}>
+              <section class="panel ${this.expanded ? "expanded" : ""}" role="dialog" aria-label=${this.titleText}>
                 <header class="header">
                   <div class="header-left">
                     <div class="header-bot">${this.renderBotAvatar("bot-svg")}</div>
                     <div>
-                      <div class="header-title">${this.titleText}</div>
+                      <div class="header-title">
+                        <span>${this.titleText}</span>
+                        <span class="studio-dot" aria-hidden="true"></span>
+                      </div>
                       <div class="header-sub">
                         ${this.loading
                           ? "Thinking…"
@@ -966,6 +1135,23 @@ export class ZentraWidgetElement extends LitElement {
                     </div>
                   </div>
                   <div class="header-actions">
+                    <button
+                      class="reset-btn"
+                      type="button"
+                      aria-label=${`Theme: ${this.themeMode}`}
+                      title="Switch theme (Light / Dark / System)"
+                      @click=${this.cycleThemeMode}
+                    >
+                      ${this.themeMode === "light" ? "Light" : this.themeMode === "dark" ? "Dark" : "System"}
+                    </button>
+                    <button
+                      class="reset-btn"
+                      type="button"
+                      aria-label=${this.expanded ? "Compact panel" : "Expand panel"}
+                      @click=${this.toggleExpanded}
+                    >
+                      ${this.expanded ? "Compact" : "Expand"}
+                    </button>
                     ${this.messages.length > 0
                       ? html`
                           <button
@@ -1167,30 +1353,23 @@ export class ZentraWidgetElement extends LitElement {
 
                 ${this.errorText ? html`<div class="error">${this.errorText}</div>` : nothing}
 
-                ${this.draft.startsWith("/")
-                  ? (() => {
-                      const prefix = this.draft.toLowerCase();
-                      const matches = this.quickCommands.filter((c) =>
-                        c.command.toLowerCase().startsWith(prefix),
-                      );
-                      if (matches.length === 0) return nothing;
-                      return html`
-                        <div class="slash-menu" role="listbox" aria-label="Quick commands">
-                          ${matches.map(
-                            (cmd) => html`
-                              <button
-                                class="slash-item"
-                                type="button"
-                                @click=${() => this.runQuickCommand(cmd)}
-                              >
-                                <span class="slash-cmd">${cmd.command}</span>
-                                <span>${cmd.label}</span>
-                              </button>
-                            `,
-                          )}
-                        </div>
-                      `;
-                    })()
+                ${slashMatches.length > 0
+                  ? html`
+                      <div class="slash-menu" role="listbox" aria-label="Quick commands">
+                        ${slashMatches.map(
+                          (cmd, idx) => html`
+                            <button
+                              class="slash-item ${idx === this.selectedSlashIndex ? "active" : ""}"
+                              type="button"
+                              @click=${() => this.runQuickCommand(cmd)}
+                            >
+                              <span class="slash-cmd">${cmd.command}</span>
+                              <span>${cmd.label}</span>
+                            </button>
+                          `,
+                        )}
+                      </div>
+                    `
                   : nothing}
 
                 <form class="composer" @submit=${this.handleFormSubmit}>
@@ -1202,6 +1381,7 @@ export class ZentraWidgetElement extends LitElement {
                     .value=${this.draft}
                     @input=${(e: InputEvent) => {
                       this.draft = (e.target as HTMLInputElement).value;
+                      this.selectedSlashIndex = 0;
                     }}
                   />
                   <button class="send-btn" type="submit" ?disabled=${this.loading}>Send</button>

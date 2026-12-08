@@ -13,6 +13,7 @@ import {
 } from "../lib/studio-client";
 
 type StudioTab = "overview" | "tools" | "playground" | "knowledge" | "audit" | "security";
+type ThemeMode = "light" | "dark" | "system";
 
 const PLAYGROUND_PRESETS: Record<string, { label: string; hostUserId: string; roles: string[]; permissions: string[] }> = {
   crm_sales_rep: {
@@ -96,6 +97,42 @@ export default function StudioHomePage() {
   const [playgroundPerms, setPlaygroundPerms] = useState("customer.read, invoice.read");
   const [playgroundPrompt, setPlaygroundPrompt] = useState("Show overdue invoices");
   const [playgroundResult, setPlaygroundResult] = useState<StudioPlaygroundResponse | null>(null);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [statusTone, setStatusTone] = useState<"info" | "success" | "error">("info");
+  const [showStatusBanner, setShowStatusBanner] = useState(true);
+  const [copiedLabel, setCopiedLabel] = useState("");
+  const [themeMode, setThemeMode] = useState<ThemeMode>("light");
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem("zentra:studio:theme");
+      if (saved === "light" || saved === "dark" || saved === "system") {
+        setThemeMode(saved);
+      }
+    } catch {
+      // ignore storage failure
+    }
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      window.localStorage.setItem("zentra:studio:theme", themeMode);
+    } catch {
+      // ignore storage failure
+    }
+    const mq = window.matchMedia?.("(prefers-color-scheme: dark)");
+    const apply = () => {
+      const resolved = themeMode === "system" ? (mq?.matches ? "dark" : "light") : themeMode;
+      document.documentElement.dataset.theme = resolved;
+    };
+    apply();
+    if (mq) {
+      mq.addEventListener("change", apply);
+      return () => mq.removeEventListener("change", apply);
+    }
+    return undefined;
+  }, [themeMode]);
 
   const loadWorkspaceWithToken = useCallback(
     async (token: string) => {
@@ -124,8 +161,12 @@ export default function StudioHomePage() {
             setSelectedEnvId(firstEnv);
           }
         }
+        setStatusTone("success");
+        setShowStatusBanner(true);
         setStatusMessage(`Connected to tenant ${ov.tenantId}`);
       } catch (err) {
+        setStatusTone("error");
+        setShowStatusBanner(true);
         setStatusMessage(err instanceof Error ? err.message : "Failed to load Studio data");
       } finally {
         setIsBusy(false);
@@ -133,6 +174,12 @@ export default function StudioHomePage() {
     },
     [apiUrl, selectedEnvId],
   );
+
+  const reportStatus = useCallback((tone: "info" | "success" | "error", msg: string) => {
+    setStatusTone(tone);
+    setStatusMessage(msg);
+    setShowStatusBanner(true);
+  }, []);
 
   const handleQuickDevConnect = useCallback(
     async (roleToUse: StudioRole) => {
@@ -143,11 +190,11 @@ export default function StudioHomePage() {
         setActiveRole(session.role);
         await loadWorkspaceWithToken(session.token);
       } catch (err) {
-        setStatusMessage(err instanceof Error ? err.message : "Dev sign-in failed");
+        reportStatus("error", err instanceof Error ? err.message : "Dev sign-in failed");
         setIsBusy(false);
       }
     },
-    [apiUrl, loadWorkspaceWithToken],
+    [apiUrl, loadWorkspaceWithToken, reportStatus],
   );
 
   useEffect(() => {
@@ -163,7 +210,7 @@ export default function StudioHomePage() {
       setStatusMessage(`Approved tool "${updated.name}".`);
       await loadWorkspaceWithToken(studioToken);
     } catch (err) {
-      setStatusMessage(err instanceof Error ? err.message : "Failed to approve tool");
+      reportStatus("error", err instanceof Error ? err.message : "Failed to approve tool");
       setIsBusy(false);
     }
   };
@@ -175,7 +222,7 @@ export default function StudioHomePage() {
       setStatusMessage(`Revoked tool "${updated.name}".`);
       await loadWorkspaceWithToken(studioToken);
     } catch (err) {
-      setStatusMessage(err instanceof Error ? err.message : "Failed to revoke tool");
+      reportStatus("error", err instanceof Error ? err.message : "Failed to revoke tool");
       setIsBusy(false);
     }
   };
@@ -204,7 +251,7 @@ export default function StudioHomePage() {
       setStatusMessage(`Playground simulation complete (conversation ${res.conversationId.slice(0, 8)}…).`);
       await loadWorkspaceWithToken(studioToken);
     } catch (err) {
-      setStatusMessage(err instanceof Error ? err.message : "Playground simulation failed");
+      reportStatus("error", err instanceof Error ? err.message : "Playground simulation failed");
       setIsBusy(false);
     }
   };
@@ -231,7 +278,7 @@ export default function StudioHomePage() {
       setStatusMessage(`Ingested "${docTitle}" (${res.chunkCount} chunk(s)).`);
       await loadWorkspaceWithToken(studioToken);
     } catch (err) {
-      setStatusMessage(err instanceof Error ? err.message : "Failed to ingest document");
+      reportStatus("error", err instanceof Error ? err.message : "Failed to ingest document");
       setIsBusy(false);
     }
   };
@@ -256,7 +303,7 @@ export default function StudioHomePage() {
       );
       await loadWorkspaceWithToken(studioToken);
     } catch (err) {
-      setStatusMessage(err instanceof Error ? err.message : "Failed to import OpenAPI spec");
+      reportStatus("error", err instanceof Error ? err.message : "Failed to import OpenAPI spec");
       setIsBusy(false);
     }
   };
@@ -273,7 +320,7 @@ export default function StudioHomePage() {
       setStatusMessage(`Added allowed origin: ${added.origin}`);
       await loadWorkspaceWithToken(studioToken);
     } catch (err) {
-      setStatusMessage(err instanceof Error ? err.message : "Failed to add domain");
+      reportStatus("error", err instanceof Error ? err.message : "Failed to add domain");
       setIsBusy(false);
     }
   };
@@ -291,8 +338,18 @@ export default function StudioHomePage() {
       setStatusMessage(`Registered ${created.appKey} (${created.publicKey})`);
       await loadWorkspaceWithToken(studioToken);
     } catch (err) {
-      setStatusMessage(err instanceof Error ? err.message : "Failed to register application");
+      reportStatus("error", err instanceof Error ? err.message : "Failed to register application");
       setIsBusy(false);
+    }
+  };
+
+  const handleCopyText = async (label: string, text: string) => {
+    try {
+      await navigator.clipboard?.writeText(text);
+      setCopiedLabel(label);
+      setTimeout(() => setCopiedLabel((prev) => (prev === label ? "" : prev)), 1500);
+    } catch {
+      // ignore clipboard restriction
     }
   };
 
@@ -312,12 +369,26 @@ export default function StudioHomePage() {
 
   return (
     <div className="studio-shell">
-      <aside className="studio-sidebar">
-        <div style={{ display: "flex", alignItems: "center", gap: "10px", padding: "4px 6px 14px", borderBottom: "1px solid rgba(255, 255, 255, 0.08)" }}>
-          <div style={{ width: "30px", height: "30px", borderRadius: "8px", background: "#ffffff", color: "#09090b", display: "grid", placeItems: "center", fontWeight: 700, fontSize: "15px" }}>Z</div>
+      <div className="studio-mobile-bar">
+        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+          <div style={{ width: "26px", height: "26px", borderRadius: "7px", background: "var(--accent)", color: "#ffffff", display: "grid", placeItems: "center", fontWeight: 800, fontSize: "13px" }}>Z</div>
+          <span style={{ fontSize: "14px", fontWeight: 600 }}>ZENTRA Studio</span>
+        </div>
+        <button
+          type="button"
+          className="studio-btn-ghost"
+          onClick={() => setMobileNavOpen((v) => !v)}
+        >
+          {mobileNavOpen ? "Close Menu" : "Menu"}
+        </button>
+      </div>
+
+      <aside className={`studio-sidebar ${mobileNavOpen ? "open" : ""}`}>
+        <div style={{ display: "flex", alignItems: "center", gap: "10px", padding: "4px 6px 14px", borderBottom: "1px solid var(--border-subtle)" }}>
+          <div style={{ width: "30px", height: "30px", borderRadius: "9px", background: "var(--accent)", color: "#ffffff", display: "grid", placeItems: "center", fontWeight: 800, fontSize: "15px" }}>Z</div>
           <div>
-            <div style={{ fontSize: "14px", fontWeight: 600, color: "#fafafa", letterSpacing: "-0.01em" }}>ZENTRA Studio</div>
-            <div style={{ fontSize: "11px", color: "#71717a" }}>Platform Control Plane</div>
+            <div style={{ fontSize: "14px", fontWeight: 600, color: "var(--text-primary)", letterSpacing: "-0.02em" }}>ZENTRA Studio</div>
+            <div style={{ fontSize: "11px", color: "var(--text-muted)" }}>AI Control Plane</div>
           </div>
         </div>
 
@@ -333,23 +404,32 @@ export default function StudioHomePage() {
             <button
               key={key}
               type="button"
-              onClick={() => setTab(key)}
+              onClick={() => {
+                setTab(key);
+                setMobileNavOpen(false);
+              }}
               className={`studio-nav-btn ${tab === key ? "active" : ""}`}
             >
-              <span style={{ width: "6px", height: "6px", borderRadius: "9999px", background: tab === key ? "#3b82f6" : "#52525b" }} />
+              <span style={{ width: "6px", height: "6px", borderRadius: "9999px", background: tab === key ? "var(--accent)" : "var(--text-muted)" }} />
               {label}
             </button>
           ))}
         </nav>
 
-        <div style={{ marginTop: "auto", padding: "12px", borderRadius: "10px", background: "#121216", border: "1px solid rgba(255, 255, 255, 0.08)", fontSize: "12px" }}>
-          <div style={{ color: "#71717a", fontSize: "11px", fontWeight: 500 }}>Session Role</div>
-          <div style={{ fontWeight: 600, color: "#fafafa", marginTop: "2px", fontSize: "13px" }}>{activeRole.toUpperCase()}</div>
-          <div style={{ marginTop: "10px", paddingTop: "10px", borderTop: "1px solid rgba(255, 255, 255, 0.07)", display: "flex", flexDirection: "column", gap: "6px" }}>
-            <a href="http://localhost:5183" target="_blank" rel="noreferrer" style={{ color: "#93c5fd", textDecoration: "none", fontSize: "12px" }}>
+        <div style={{ marginTop: "auto", padding: "13px", borderRadius: "12px", background: "var(--bg-elevated)", border: "1px solid var(--border-subtle)", fontSize: "12px" }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", color: "var(--text-muted)", fontSize: "11px", fontWeight: 500 }}>
+            <span>Session Role</span>
+            <span style={{ width: "7px", height: "7px", borderRadius: "9999px", background: activeRole === "not connected" ? "var(--text-muted)" : "#22c55e" }} />
+          </div>
+          <div style={{ fontWeight: 600, color: "var(--text-primary)", marginTop: "4px", fontSize: "13px", fontFamily: "var(--font-mono), monospace" }}>{activeRole.toUpperCase()}</div>
+          <div style={{ marginTop: "10px", paddingTop: "10px", borderTop: "1px solid var(--border-subtle)", display: "flex", flexDirection: "column", gap: "6px" }}>
+            <a href="http://localhost:3200" target="_blank" rel="noreferrer" style={{ color: "var(--accent-ink)", textDecoration: "none", fontSize: "12px", fontWeight: 500 }}>
+              ↗ ZENTRA Product Site
+            </a>
+            <a href="http://localhost:5183" target="_blank" rel="noreferrer" style={{ color: "var(--text-secondary)", textDecoration: "none", fontSize: "12px" }}>
               ↗ Acme CRM Workspace
             </a>
-            <a href="http://localhost:5175" target="_blank" rel="noreferrer" style={{ color: "#6ee7b7", textDecoration: "none", fontSize: "12px" }}>
+            <a href="http://localhost:5175" target="_blank" rel="noreferrer" style={{ color: "var(--text-secondary)", textDecoration: "none", fontSize: "12px" }}>
               ↗ Acme HRMS Workspace
             </a>
           </div>
@@ -357,10 +437,10 @@ export default function StudioHomePage() {
       </aside>
 
       <main className="studio-main">
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "18px", flexWrap: "wrap", gap: "8px" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "18px", flexWrap: "wrap", gap: "10px" }}>
           <div>
-            <div style={{ fontSize: "12px", color: "#71717a", marginBottom: "2px" }}>ZENTRA Platform / Workspace</div>
-            <h1 style={{ margin: 0, fontSize: "20px", fontWeight: 600, letterSpacing: "-0.02em", color: "#fafafa" }}>
+            <div style={{ fontSize: "11px", color: "var(--text-muted)", marginBottom: "4px", textTransform: "uppercase", letterSpacing: "0.08em", fontWeight: 600 }}>ZENTRA Platform / Workspace</div>
+            <h1 style={{ margin: 0, fontSize: "22px", fontWeight: 600, letterSpacing: "-0.025em", color: "var(--text-primary)" }}>
               {tab === "overview"
                 ? "Overview & Applications"
                 : tab === "tools"
@@ -374,9 +454,28 @@ export default function StudioHomePage() {
                         : "Security & Allowed Origins"}
             </h1>
           </div>
+          <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+            <div className="studio-theme-switch" role="group" aria-label="Theme preference">
+              {(["light", "dark", "system"] as const).map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => setThemeMode(mode)}
+                  className={`studio-theme-btn ${themeMode === mode ? "active" : ""}`}
+                >
+                  {mode[0]!.toUpperCase() + mode.slice(1)}
+                </button>
+              ))}
+            </div>
+            {overview && (
+              <span style={{ ...pillStyle, borderColor: "var(--accent-border)", color: "var(--accent-ink)", background: "var(--accent-soft)" }}>
+                Tenant {overview.tenantId.slice(0, 8)}
+              </span>
+            )}
+          </div>
         </div>
 
-        <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", marginBottom: "16px", padding: "12px 14px", background: "#121216", borderRadius: "10px", border: "1px solid rgba(255, 255, 255, 0.08)" }}>
+        <header className="studio-card" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", marginBottom: "16px", padding: "12px 16px" }}>
           <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
             <input
               type="url"
@@ -399,7 +498,7 @@ export default function StudioHomePage() {
               type="button"
               disabled={isBusy}
               onClick={() => void handleQuickDevConnect(devRole)}
-              style={primaryBtnStyle}
+              className="studio-btn-primary"
             >
               Quick Dev Connect
             </button>
@@ -418,33 +517,81 @@ export default function StudioHomePage() {
               type="button"
               disabled={isBusy}
               onClick={() => void loadWorkspaceWithToken(studioToken)}
-              style={ghostBtnStyle}
+              className="studio-btn-ghost"
             >
               Refresh
             </button>
           </div>
         </header>
 
-        <div style={{ marginBottom: "16px", padding: "9px 14px", borderRadius: "8px", background: "rgba(59, 130, 246, 0.08)", border: "1px solid rgba(59, 130, 246, 0.25)", color: "#bfdbfe", fontSize: "13px" }}>
-          {isBusy ? "Synchronizing..." : statusMessage}
-        </div>
+        {showStatusBanner && (
+          <div
+            style={{
+              marginBottom: "16px",
+              padding: "10px 14px",
+              borderRadius: "10px",
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: "12px",
+              background:
+                statusTone === "error"
+                  ? "var(--err-bg)"
+                  : statusTone === "success"
+                    ? "var(--accent-soft)"
+                    : "var(--bg-elevated)",
+              border:
+                statusTone === "error"
+                  ? "1px solid var(--err-border)"
+                  : statusTone === "success"
+                    ? "1px solid var(--accent-border)"
+                    : "1px solid var(--border-subtle)",
+              color:
+                statusTone === "error"
+                  ? "var(--err-text)"
+                  : statusTone === "success"
+                    ? "var(--accent-ink)"
+                    : "var(--text-primary)",
+              fontSize: "13px",
+            }}
+          >
+            <span>{isBusy ? "Synchronizing workspace…" : statusMessage}</span>
+            <button
+              type="button"
+              aria-label="Dismiss status"
+              onClick={() => setShowStatusBanner(false)}
+              style={{ background: "transparent", border: "none", color: "inherit", cursor: "pointer", fontSize: "15px", lineHeight: 1 }}
+            >
+              ×
+            </button>
+          </div>
+        )}
+
+        {isBusy && !overview && (
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: "12px", marginBottom: "16px" }}>
+            <div className="studio-skeleton" />
+            <div className="studio-skeleton" />
+            <div className="studio-skeleton" />
+            <div className="studio-skeleton" />
+          </div>
+        )}
 
         {tab === "overview" && (
           <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
             <section style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: "12px" }}>
-              <div style={cardStyle}>
+              <div className="studio-card">
                 <div style={kpiLabel}>Connected Apps</div>
                 <div style={kpiValue}>{overview?.applicationsCount ?? 0}</div>
               </div>
-              <div style={cardStyle}>
+              <div className="studio-card">
                 <div style={kpiLabel}>Approved Tools</div>
-                <div style={{ ...kpiValue, color: "#34d399" }}>{overview?.approvedToolsCount ?? 0}</div>
+                <div style={{ ...kpiValue, color: "var(--ok-text)" }}>{overview?.approvedToolsCount ?? 0}</div>
               </div>
-              <div style={cardStyle}>
+              <div className="studio-card">
                 <div style={kpiLabel}>Pending Discovery</div>
-                <div style={{ ...kpiValue, color: "#fbbf24" }}>{overview?.pendingToolsCount ?? 0}</div>
+                <div style={{ ...kpiValue, color: "var(--warn-text)" }}>{overview?.pendingToolsCount ?? 0}</div>
               </div>
-              <div style={cardStyle}>
+              <div className="studio-card">
                 <div style={kpiLabel}>Token Usage</div>
                 <div style={kpiValue}>
                   {((overview?.usage.inputTokens ?? 0) + (overview?.usage.outputTokens ?? 0)).toLocaleString()}
@@ -452,41 +599,43 @@ export default function StudioHomePage() {
               </div>
             </section>
 
-            <section style={cardStyle}>
+            <section className="studio-card">
               <h2 style={h2Style}>Registered Applications</h2>
-              <table style={tableStyle}>
-                <thead>
-                  <tr style={theadRowStyle}>
-                    <th style={thStyle}>Application</th>
-                    <th style={thStyle}>App Key</th>
-                    <th style={thStyle}>Environments</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(overview?.applications ?? []).map((app) => (
-                    <tr key={app.id} style={trStyle}>
-                      <td style={tdStyle}><strong>{app.name}</strong></td>
-                      <td style={tdStyle}><code>{app.appKey}</code></td>
-                      <td style={tdStyle}>
-                        {app.environments.map((env) => (
-                          <span key={env.id} style={pillStyle}>
-                            {env.name} ({env.kind})
-                          </span>
-                        ))}
-                      </td>
+              <div className="studio-table-wrap">
+                <table className="studio-table">
+                  <thead>
+                    <tr style={theadRowStyle}>
+                      <th style={thStyle}>Application</th>
+                      <th style={thStyle}>App Key</th>
+                      <th style={thStyle}>Environments</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {(overview?.applications ?? []).map((app) => (
+                      <tr key={app.id} style={trStyle}>
+                        <td style={tdStyle}><strong>{app.name}</strong></td>
+                        <td style={tdStyle}><code>{app.appKey}</code></td>
+                        <td style={tdStyle}>
+                          {app.environments.map((env) => (
+                            <span key={env.id} style={pillStyle}>
+                              {env.name} ({env.kind})
+                            </span>
+                          ))}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </section>
 
-            <section style={cardStyle}>
+            <section className="studio-card">
               <h2 style={h2Style}>Register New Application &amp; Connector</h2>
-              <p style={{ fontSize: "13px", color: "#94a3b8", marginTop: 0 }}>
+              <p style={{ fontSize: "13px", color: "var(--text-secondary)", marginTop: 0 }}>
                 Onboard any web application to ZENTRA to receive a <code>publicKey</code>, optional host connector registration, and embeddable SDK snippet.
               </p>
               <form onSubmit={(e) => void handleRegisterApp(e)} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "10px", alignItems: "end" }}>
-                <label style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "12px", color: "#94a3b8" }}>
+                <label style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "12px", color: "var(--text-secondary)" }}>
                   App Key
                   <input
                     type="text"
@@ -497,7 +646,7 @@ export default function StudioHomePage() {
                     style={inputStyle}
                   />
                 </label>
-                <label style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "12px", color: "#94a3b8" }}>
+                <label style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "12px", color: "var(--text-secondary)" }}>
                   Application Name
                   <input
                     type="text"
@@ -508,7 +657,7 @@ export default function StudioHomePage() {
                     style={inputStyle}
                   />
                 </label>
-                <label style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "12px", color: "#94a3b8" }}>
+                <label style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "12px", color: "var(--text-secondary)" }}>
                   Connector Base URL (optional)
                   <input
                     type="url"
@@ -518,33 +667,49 @@ export default function StudioHomePage() {
                     style={inputStyle}
                   />
                 </label>
-                <button type="submit" disabled={isBusy} style={primaryBtnStyle}>
+                <button type="submit" disabled={isBusy} className="studio-btn-primary">
                   Register App &amp; Issue Public Key
                 </button>
               </form>
 
-              {createdAppResult && (
-                <div style={{ marginTop: "14px", padding: "12px", borderRadius: "10px", background: "rgba(7, 11, 24, 0.85)", border: "1px solid rgba(56, 189, 248, 0.3)", fontSize: "12px" }}>
-                  <div>
-                    <strong>Issued Public Key:</strong> <code style={{ color: "#67e8f9" }}>{createdAppResult.publicKey}</code> (Env: <code>{createdAppResult.environmentId}</code>)
+              {createdAppResult && (() => {
+                const sdkSnippet = `const zentra = await Zentra.init({\n  apiBaseUrl: "${apiUrl}",\n  publicKey: "${createdAppResult.publicKey}",\n  hostAssertionToken,\n});\nzentra.mountWidget();`;
+                return (
+                  <div style={{ marginTop: "14px", padding: "14px", borderRadius: "12px", background: "var(--bg-elevated)", border: "1px solid var(--accent-border)", fontSize: "12px" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
+                      <div>
+                        <strong>Issued Public Key:</strong> <code style={{ color: "var(--accent-ink)" }}>{createdAppResult.publicKey}</code> (Env: <code>{createdAppResult.environmentId}</code>)
+                      </div>
+                      <div style={{ display: "flex", gap: "6px" }}>
+                        <button
+                          type="button"
+                          className="studio-btn-ghost"
+                          onClick={() => void handleCopyText("key", createdAppResult.publicKey)}
+                        >
+                          {copiedLabel === "key" ? "Copied Key" : "Copy Key"}
+                        </button>
+                        <button
+                          type="button"
+                          className="studio-btn-ghost"
+                          onClick={() => void handleCopyText("snippet", sdkSnippet)}
+                        >
+                          {copiedLabel === "snippet" ? "Copied Snippet" : "Copy Snippet"}
+                        </button>
+                      </div>
+                    </div>
+                    <pre style={{ margin: "10px 0 0", padding: "12px", borderRadius: "9px", background: "var(--bg-code)", color: "var(--text-code)", border: "1px solid var(--border-subtle)", overflowX: "auto" }}>
+                      {sdkSnippet}
+                    </pre>
                   </div>
-                  <pre style={{ margin: "8px 0 0", padding: "10px", borderRadius: "8px", background: "#030612", color: "#e2e8f0", border: "1px solid rgba(148, 163, 184, 0.18)", overflowX: "auto" }}>
-{`const zentra = await Zentra.init({
-  apiBaseUrl: "${apiUrl}",
-  publicKey: "${createdAppResult.publicKey}",
-  hostAssertionToken,
-});
-zentra.mountWidget();`}
-                  </pre>
-                </div>
-              )}
+                );
+              })()}
             </section>
           </div>
         )}
 
         {tab === "tools" && (
           <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-            <section style={cardStyle}>
+            <section className="studio-card">
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", flexWrap: "wrap", marginBottom: "12px" }}>
                 <h2 style={{ ...h2Style, marginBottom: 0 }}>Tools &amp; Discovery Approval Queue ({filteredTools.length})</h2>
                 <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
@@ -560,60 +725,57 @@ zentra.mountWidget();`}
                       key={f}
                       type="button"
                       onClick={() => setToolFilter(f)}
-                      style={{
-                        ...ghostBtnStyle,
-                        background: toolFilter === f ? "linear-gradient(135deg, #2563eb, #06b6d4)" : "rgba(15, 23, 42, 0.75)",
-                        color: toolFilter === f ? "#ffffff" : "#cbd5e1",
-                        borderColor: toolFilter === f ? "rgba(56, 189, 248, 0.6)" : "rgba(148, 163, 184, 0.25)",
-                      }}
+                      className={toolFilter === f ? "studio-btn-primary" : "studio-btn-ghost"}
                     >
                       {f.toUpperCase()}
                     </button>
                   ))}
                 </div>
               </div>
-              <table style={tableStyle}>
-                <thead>
-                  <tr style={theadRowStyle}>
-                    <th style={thStyle}>Tool</th>
-                    <th style={thStyle}>Risk</th>
-                    <th style={thStyle}>Confirmation</th>
-                    <th style={thStyle}>Status</th>
-                    <th style={thStyle}>Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredTools.map((t) => (
-                    <tr key={t.id} style={trStyle}>
-                      <td style={tdStyle}>
-                        <strong>{t.name}</strong>
-                        <div style={{ color: "#94a3b8", fontSize: "12px" }}>{t.description}</div>
-                      </td>
-                      <td style={tdStyle}><span style={pillStyle}>{t.riskLevel}</span></td>
-                      <td style={tdStyle}>{t.requiresConfirmation ? "Preview + Confirm" : "Auto"}</td>
-                      <td style={tdStyle}>
-                        <span style={{ ...pillStyle, background: t.isApproved ? "rgba(16, 185, 129, 0.18)" : "rgba(245, 158, 11, 0.18)", color: t.isApproved ? "#6ee7b7" : "#fcd34d", border: t.isApproved ? "1px solid rgba(16, 185, 129, 0.35)" : "1px solid rgba(245, 158, 11, 0.35)" }}>
-                          {t.isApproved ? "Approved" : "Pending Review"}
-                        </span>
-                      </td>
-                      <td style={tdStyle}>
-                        {!t.isApproved ? (
-                          <button type="button" onClick={() => void handleApproveTool(t.id)} style={primaryBtnStyle}>
-                            Approve
-                          </button>
-                        ) : (
-                          <button type="button" onClick={() => void handleRevokeTool(t.id)} style={ghostBtnStyle}>
-                            Revoke
-                          </button>
-                        )}
-                      </td>
+              <div className="studio-table-wrap">
+                <table className="studio-table">
+                  <thead>
+                    <tr style={theadRowStyle}>
+                      <th style={thStyle}>Tool</th>
+                      <th style={thStyle}>Risk</th>
+                      <th style={thStyle}>Confirmation</th>
+                      <th style={thStyle}>Status</th>
+                      <th style={thStyle}>Action</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {filteredTools.map((t) => (
+                      <tr key={t.id} style={trStyle}>
+                        <td style={tdStyle}>
+                          <strong>{t.name}</strong>
+                          <div style={{ color: "var(--text-muted)", fontSize: "12px" }}>{t.description}</div>
+                        </td>
+                        <td style={tdStyle}><span style={pillStyle}>{t.riskLevel}</span></td>
+                        <td style={tdStyle}>{t.requiresConfirmation ? "Preview + Confirm" : "Auto"}</td>
+                        <td style={tdStyle}>
+                          <span style={{ ...pillStyle, background: t.isApproved ? "var(--ok-bg)" : "var(--warn-bg)", color: t.isApproved ? "var(--ok-text)" : "var(--warn-text)", border: t.isApproved ? "1px solid var(--ok-border)" : "1px solid var(--warn-border)" }}>
+                            {t.isApproved ? "Approved" : "Pending Review"}
+                          </span>
+                        </td>
+                        <td style={tdStyle}>
+                          {!t.isApproved ? (
+                            <button type="button" onClick={() => void handleApproveTool(t.id)} className="studio-btn-primary">
+                              Approve
+                            </button>
+                          ) : (
+                            <button type="button" onClick={() => void handleRevokeTool(t.id)} className="studio-btn-ghost">
+                              Revoke
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </section>
 
-            <section style={cardStyle}>
+            <section className="studio-card">
               <h2 style={h2Style}>Import OpenAPI 3.x Spec (Assistive Discovery)</h2>
               <form onSubmit={(e) => void handleImportOpenApi(e)} style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
                 <select value={selectedEnvId} onChange={(e) => setSelectedEnvId(e.target.value)} style={inputStyle}>
@@ -627,13 +789,13 @@ zentra.mountWidget();`}
                   rows={8}
                   value={openApiText}
                   onChange={(e) => setOpenApiText(e.target.value)}
-                  style={{ ...inputStyle, fontFamily: "ui-monospace, monospace", fontSize: "12px" }}
+                  style={{ ...inputStyle, fontFamily: "var(--font-mono), monospace", fontSize: "12px" }}
                 />
                 <div style={{ display: "flex", gap: "8px" }}>
-                  <button type="submit" disabled={isBusy} style={primaryBtnStyle}>
+                  <button type="submit" disabled={isBusy} className="studio-btn-primary">
                     Discover Candidate Tools
                   </button>
-                  <button type="button" onClick={() => setOpenApiText(SAMPLE_OPENAPI_SPEC)} style={ghostBtnStyle}>
+                  <button type="button" onClick={() => setOpenApiText(SAMPLE_OPENAPI_SPEC)} className="studio-btn-ghost">
                     Reset Sample Spec
                   </button>
                 </div>
@@ -643,52 +805,56 @@ zentra.mountWidget();`}
         )}
 
         {tab === "playground" && (
-          <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-            <section style={cardStyle}>
+          <div className="studio-split">
+            <section className="studio-card">
               <h2 style={h2Style}>Policy &amp; Connector AI Playground</h2>
-              <p style={{ fontSize: "13px", color: "#94a3b8", marginTop: 0 }}>
-                Simulate ZENTRA&apos;s end-to-end policy evaluation, manifest grounding, structured extraction, and signed connector execution across personas without switching browser tabs.
+              <p style={{ fontSize: "13px", color: "var(--text-secondary)", marginTop: 0 }}>
+                Simulate end-to-end policy evaluation, manifest grounding, structured extraction, and signed connector execution across personas.
               </p>
-              <form onSubmit={(e) => void handleRunPlayground(e)} style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "10px" }}>
-                  <label style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "12px", color: "#94a3b8" }}>
-                    Target Environment
-                    <select value={selectedEnvId} onChange={(e) => setSelectedEnvId(e.target.value)} style={inputStyle}>
-                      {allEnvs.map((env) => (
-                        <option key={env.id} value={env.id}>
-                          {env.appName} — {env.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "12px", color: "#94a3b8" }}>
-                    Simulated Persona
-                    <select
-                      value={playgroundPreset}
-                      onChange={(e) => {
-                        const key = e.target.value;
-                        setPlaygroundPreset(key);
-                        const preset = PLAYGROUND_PRESETS[key];
-                        if (preset) {
-                          setPlaygroundPerms(preset.permissions.join(", "));
-                        }
-                      }}
-                      style={inputStyle}
-                    >
-                      {Object.entries(PLAYGROUND_PRESETS).map(([k, p]) => (
-                        <option key={k} value={k}>{p.label}</option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
+              <form onSubmit={(e) => void handleRunPlayground(e)} style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+                <label style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "12px", color: "var(--text-secondary)" }}>
+                  Target Environment
+                  <select value={selectedEnvId} onChange={(e) => setSelectedEnvId(e.target.value)} style={inputStyle}>
+                    {allEnvs.map((env) => (
+                      <option key={env.id} value={env.id}>
+                        {env.appName} — {env.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
 
-                <label style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "12px", color: "#94a3b8" }}>
+                <label style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "12px", color: "var(--text-secondary)" }}>
+                  Simulated Persona
+                  <select
+                    value={playgroundPreset}
+                    onChange={(e) => {
+                      const key = e.target.value;
+                      setPlaygroundPreset(key);
+                      const preset = PLAYGROUND_PRESETS[key];
+                      if (preset) {
+                        setPlaygroundPerms(preset.permissions.join(", "));
+                      }
+                    }}
+                    style={inputStyle}
+                  >
+                    {Object.entries(PLAYGROUND_PRESETS).map(([k, p]) => (
+                      <option key={k} value={k}>{p.label}</option>
+                    ))}
+                  </select>
+                </label>
+
+                <label style={{ display: "flex", flexDirection: "column", gap: "6px", fontSize: "12px", color: "var(--text-secondary)" }}>
                   Effective Host Permissions (editable for denial testing)
                   <input
                     value={playgroundPerms}
                     onChange={(e) => setPlaygroundPerms(e.target.value)}
                     style={inputStyle}
                   />
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: "5px" }}>
+                    {playgroundPerms.split(",").map((p) => p.trim()).filter(Boolean).map((perm) => (
+                      <span key={perm} style={{ ...pillStyle, fontFamily: "var(--font-mono), monospace", fontSize: "10.5px" }}>{perm}</span>
+                    ))}
+                  </div>
                 </label>
 
                 <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
@@ -704,7 +870,8 @@ zentra.mountWidget();`}
                       key={q}
                       type="button"
                       onClick={() => setPlaygroundPrompt(q)}
-                      style={{ ...ghostBtnStyle, fontSize: "12px", padding: "4px 10px" }}
+                      className="studio-btn-ghost"
+                      style={{ fontSize: "11.5px", padding: "5px 10px" }}
                     >
                       {q}
                     </button>
@@ -719,64 +886,70 @@ zentra.mountWidget();`}
                     placeholder="Ask ZENTRA a prompt as the simulated user..."
                     style={{ ...inputStyle, flex: 1 }}
                   />
-                  <button type="submit" disabled={isBusy} style={primaryBtnStyle}>
+                  <button type="submit" disabled={isBusy} className="studio-btn-primary">
                     Run Simulation
                   </button>
                 </div>
               </form>
             </section>
 
-            {playgroundResult && (
-              <section style={cardStyle}>
-                <h2 style={h2Style}>Simulation Output</h2>
-                <div style={{ padding: "12px", borderRadius: "10px", background: "rgba(7, 11, 24, 0.85)", border: "1px solid rgba(56, 189, 248, 0.25)", color: "#f8fafc", whiteSpace: "pre-wrap", fontSize: "13px", marginBottom: "12px" }}>
-                  {playgroundResult.reply}
+            <section className="studio-card">
+              <h2 style={h2Style}>Simulation Output</h2>
+              {!playgroundResult ? (
+                <div style={{ padding: "28px 18px", borderRadius: "10px", border: "1px dashed var(--border-strong)", color: "var(--text-muted)", fontSize: "13px", textAlign: "center" }}>
+                  Select a persona and prompt, then click <strong>Run Simulation</strong> to inspect policy checks, structured data, and confirmation gates.
                 </div>
-
-                {playgroundResult.reasoningSteps.length > 0 && (
-                  <div style={{ marginBottom: "12px" }}>
-                    <div style={{ fontSize: "12px", fontWeight: 700, color: "#67e8f9", marginBottom: "6px" }}>
-                      Reasoning &amp; Policy Checks
-                    </div>
-                    <ul style={{ margin: 0, paddingLeft: "18px", fontSize: "12px", color: "#cbd5e1", lineHeight: 1.7 }}>
-                      {playgroundResult.reasoningSteps.map((step, idx) => (
-                        <li key={idx}>
-                          <code style={{ color: step.status === "allowed" ? "#4ade80" : step.status === "denied" ? "#f87171" : "#38bdf8" }}>[{step.status.toUpperCase()}]</code> {step.label}
-                        </li>
-                      ))}
-                    </ul>
+              ) : (
+                <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+                  <div style={{ padding: "13px", borderRadius: "10px", background: "var(--bg-elevated)", border: "1px solid var(--accent-border)", color: "var(--text-primary)", whiteSpace: "pre-wrap", fontSize: "13px" }}>
+                    {playgroundResult.reply}
                   </div>
-                )}
 
-                {playgroundResult.pendingConfirmations.length > 0 && (
-                  <div style={{ padding: "10px 12px", borderRadius: "10px", background: "rgba(69, 26, 3, 0.45)", border: "1px solid rgba(251, 191, 36, 0.5)", color: "#fde68a", fontSize: "12px", marginBottom: "12px" }}>
-                    <strong>Confirmation Gate Triggered:</strong>
-                    {playgroundResult.pendingConfirmations.map((c) => (
-                      <div key={c.confirmationId} style={{ marginTop: "4px" }}>
-                        <code>{c.riskLevel}</code> · <strong>{c.toolName}</strong> — <code>{JSON.stringify(c.args)}</code>
+                  {playgroundResult.reasoningSteps.length > 0 && (
+                    <div>
+                      <div style={{ fontSize: "12px", fontWeight: 600, color: "var(--accent-ink)", marginBottom: "6px" }}>
+                        Reasoning &amp; Policy Checks
                       </div>
-                    ))}
-                  </div>
-                )}
-
-                {playgroundResult.structuredResults.length > 0 && (
-                  <div>
-                    <div style={{ fontSize: "12px", fontWeight: 700, color: "#475569", marginBottom: "6px" }}>
-                      Structured Result Cards ({playgroundResult.structuredResults.length})
+                      <ul style={{ margin: 0, paddingLeft: "18px", fontSize: "12px", color: "var(--text-secondary)", lineHeight: 1.7 }}>
+                        {playgroundResult.reasoningSteps.map((step, idx) => (
+                          <li key={idx}>
+                            <code style={{ color: step.status === "allowed" ? "var(--ok-text)" : step.status === "denied" ? "var(--err-text)" : "var(--accent-ink)" }}>[{step.status.toUpperCase()}]</code> {step.label}
+                          </li>
+                        ))}
+                      </ul>
                     </div>
-                    <pre style={{ margin: 0, padding: "10px", borderRadius: "8px", background: "#0f172a", color: "#e2e8f0", fontSize: "12px", overflowX: "auto" }}>
-                      {JSON.stringify(playgroundResult.structuredResults, null, 2)}
-                    </pre>
-                  </div>
-                )}
-              </section>
-            )}
+                  )}
+
+                  {playgroundResult.pendingConfirmations.length > 0 && (
+                    <div style={{ padding: "11px 13px", borderRadius: "10px", background: "var(--warn-bg)", border: "1px solid var(--warn-border)", color: "var(--warn-text)", fontSize: "12px" }}>
+                      <strong>Confirmation Gate Triggered:</strong>
+                      {playgroundResult.pendingConfirmations.map((c) => (
+                        <div key={c.confirmationId} style={{ marginTop: "4px" }}>
+                          <code>{c.riskLevel}</code> · <strong>{c.toolName}</strong> — <code>{JSON.stringify(c.args)}</code>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {playgroundResult.structuredResults.length > 0 && (
+                    <div>
+                      <div style={{ fontSize: "12px", fontWeight: 600, color: "var(--text-muted)", marginBottom: "6px" }}>
+                        Structured Result Cards ({playgroundResult.structuredResults.length})
+                      </div>
+                      <pre style={{ margin: 0, padding: "11px", borderRadius: "9px", background: "var(--bg-code)", border: "1px solid var(--border-subtle)", color: "var(--text-code)", fontSize: "12px", overflowX: "auto" }}>
+                        {JSON.stringify(playgroundResult.structuredResults, null, 2)}
+                      </pre>
+                    </div>
+                  )}
+                </div>
+              )}
+            </section>
           </div>
         )}
 
         {tab === "knowledge" && (
           <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-            <section style={cardStyle}>
+            <section className="studio-card">
               <h2 style={h2Style}>Ingest Knowledge Document</h2>
               <form onSubmit={(e) => void handleIngestDoc(e)} style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
                 <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
@@ -809,103 +982,109 @@ zentra.mountWidget();`}
                   style={inputStyle}
                 />
                 <div>
-                  <button type="submit" disabled={isBusy} style={primaryBtnStyle}>
+                  <button type="submit" disabled={isBusy} className="studio-btn-primary">
                     Chunk, Embed &amp; Index
                   </button>
                 </div>
               </form>
             </section>
 
-            <section style={cardStyle}>
+            <section className="studio-card">
               <h2 style={h2Style}>Indexed Knowledge Sources</h2>
-              <table style={tableStyle}>
-                <thead>
-                  <tr style={theadRowStyle}>
-                    <th style={thStyle}>Name</th>
-                    <th style={thStyle}>Kind</th>
-                    <th style={thStyle}>Status</th>
-                    <th style={thStyle}>Created</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {sources.map((s) => (
-                    <tr key={s.id} style={trStyle}>
-                      <td style={tdStyle}><strong>{s.name}</strong></td>
-                      <td style={tdStyle}><code>{s.kind}</code></td>
-                      <td style={tdStyle}><span style={pillStyle}>{s.status}</span></td>
-                      <td style={tdStyle}>{new Date(s.createdAt).toLocaleString()}</td>
+              <div className="studio-table-wrap">
+                <table className="studio-table">
+                  <thead>
+                    <tr style={theadRowStyle}>
+                      <th style={thStyle}>Name</th>
+                      <th style={thStyle}>Kind</th>
+                      <th style={thStyle}>Status</th>
+                      <th style={thStyle}>Created</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {sources.map((s) => (
+                      <tr key={s.id} style={trStyle}>
+                        <td style={tdStyle}><strong>{s.name}</strong></td>
+                        <td style={tdStyle}><code>{s.kind}</code></td>
+                        <td style={tdStyle}><span style={pillStyle}>{s.status}</span></td>
+                        <td style={tdStyle}>{new Date(s.createdAt).toLocaleString()}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </section>
           </div>
         )}
 
         {tab === "audit" && (
           <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-            <section style={cardStyle}>
+            <section className="studio-card">
               <h2 style={h2Style}>Audit Events</h2>
-              <table style={tableStyle}>
-                <thead>
-                  <tr style={theadRowStyle}>
-                    <th style={thStyle}>Timestamp</th>
-                    <th style={thStyle}>Actor</th>
-                    <th style={thStyle}>Action</th>
-                    <th style={thStyle}>Outcome</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {auditLogs.map((ev) => (
-                    <tr key={ev.id} style={trStyle}>
-                      <td style={tdStyle}>{new Date(ev.createdAt).toLocaleString()}</td>
-                      <td style={tdStyle}><code>{ev.actorType}:{ev.actorId}</code></td>
-                      <td style={tdStyle}><strong>{ev.action}</strong></td>
-                      <td style={tdStyle}>
-                        <span
-                          style={{
-                            ...pillStyle,
-                            background: ev.outcome === "allowed" ? "rgba(16, 185, 129, 0.18)" : "rgba(239, 68, 68, 0.2)",
-                            color: ev.outcome === "allowed" ? "#6ee7b7" : "#fca5a5",
-                            border: ev.outcome === "allowed" ? "1px solid rgba(16, 185, 129, 0.35)" : "1px solid rgba(239, 68, 68, 0.35)",
-                          }}
-                        >
-                          {ev.outcome}
-                        </span>
-                      </td>
+              <div className="studio-table-wrap">
+                <table className="studio-table">
+                  <thead>
+                    <tr style={theadRowStyle}>
+                      <th style={thStyle}>Timestamp</th>
+                      <th style={thStyle}>Actor</th>
+                      <th style={thStyle}>Action</th>
+                      <th style={thStyle}>Outcome</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {auditLogs.map((ev) => (
+                      <tr key={ev.id} style={trStyle}>
+                        <td style={tdStyle}>{new Date(ev.createdAt).toLocaleString()}</td>
+                        <td style={tdStyle}><code>{ev.actorType}:{ev.actorId}</code></td>
+                        <td style={tdStyle}><strong>{ev.action}</strong></td>
+                        <td style={tdStyle}>
+                          <span
+                            style={{
+                              ...pillStyle,
+                              background: ev.outcome === "allowed" ? "var(--ok-bg)" : "var(--err-bg)",
+                              color: ev.outcome === "allowed" ? "var(--ok-text)" : "var(--err-text)",
+                              border: ev.outcome === "allowed" ? "1px solid var(--ok-border)" : "1px solid var(--err-border)",
+                            }}
+                          >
+                            {ev.outcome}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </section>
 
-            <section style={cardStyle}>
+            <section className="studio-card">
               <h2 style={h2Style}>Recent Conversations</h2>
-              <table style={tableStyle}>
-                <thead>
-                  <tr style={theadRowStyle}>
-                    <th style={thStyle}>Conversation ID</th>
-                    <th style={thStyle}>Host User</th>
-                    <th style={thStyle}>Created</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {conversations.map((c) => (
-                    <tr key={c.id} style={trStyle}>
-                      <td style={tdStyle}><code>{c.id}</code></td>
-                      <td style={tdStyle}>{c.hostUserId}</td>
-                      <td style={tdStyle}>{new Date(c.createdAt).toLocaleString()}</td>
+              <div className="studio-table-wrap">
+                <table className="studio-table">
+                  <thead>
+                    <tr style={theadRowStyle}>
+                      <th style={thStyle}>Conversation ID</th>
+                      <th style={thStyle}>Host User</th>
+                      <th style={thStyle}>Created</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {conversations.map((c) => (
+                      <tr key={c.id} style={trStyle}>
+                        <td style={tdStyle}><code>{c.id}</code></td>
+                        <td style={tdStyle}>{c.hostUserId}</td>
+                        <td style={tdStyle}>{new Date(c.createdAt).toLocaleString()}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </section>
           </div>
         )}
 
         {tab === "security" && (
           <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-            <section style={cardStyle}>
+            <section className="studio-card">
               <h2 style={h2Style}>Environment Domain Allowlist</h2>
               <form onSubmit={(e) => void handleAddDomain(e)} style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
                 <select value={selectedEnvId} onChange={(e) => setSelectedEnvId(e.target.value)} style={inputStyle}>
@@ -922,15 +1101,15 @@ zentra.mountWidget();`}
                   onChange={(e) => setDomainOrigin(e.target.value)}
                   style={{ ...inputStyle, minWidth: "240px" }}
                 />
-                <button type="submit" disabled={isBusy} style={primaryBtnStyle}>
+                <button type="submit" disabled={isBusy} className="studio-btn-primary">
                   Add Allowed Origin
                 </button>
               </form>
             </section>
 
-            <section style={cardStyle}>
+            <section className="studio-card">
               <h2 style={h2Style}>Trust Boundary Controls</h2>
-              <ul style={{ fontSize: "14px", lineHeight: 1.8, color: "#cbd5e1", margin: 0, paddingLeft: "20px" }}>
+              <ul style={{ fontSize: "13.5px", lineHeight: 1.8, color: "var(--text-secondary)", margin: 0, paddingLeft: "20px" }}>
                 <li>Host identity &amp; permissions verified via HS256 host assertions (`POST /v1/bootstrap`).</li>
                 <li>R2/R3 writes require confirmation previews and permission re-checks before execution.</li>
                 <li>Retrieved knowledge is fenced inside <code>&lt;untrusted_doc&gt;</code> and filtered by tenant + permissions.</li>
@@ -944,58 +1123,30 @@ zentra.mountWidget();`}
   );
 }
 
-const cardStyle: React.CSSProperties = {
-  background: "#121216",
-  border: "1px solid rgba(255, 255, 255, 0.08)",
-  borderRadius: "10px",
-  padding: "20px",
-  boxShadow: "0 1px 2px rgba(0, 0, 0, 0.3)",
-};
-const h2Style: React.CSSProperties = { marginTop: 0, fontSize: "15px", fontWeight: 600, marginBottom: "12px", color: "#fafafa", letterSpacing: "-0.01em" };
-const kpiLabel: React.CSSProperties = { fontSize: "12px", color: "#a1a1aa", fontWeight: 500 };
-const kpiValue: React.CSSProperties = { fontSize: "26px", fontWeight: 600, marginTop: "6px", color: "#fafafa", fontVariantNumeric: "tabular-nums", letterSpacing: "-0.02em" };
+const h2Style: React.CSSProperties = { marginTop: 0, fontSize: "15px", fontWeight: 600, marginBottom: "12px", color: "var(--text-primary)", letterSpacing: "-0.015em" };
+const kpiLabel: React.CSSProperties = { fontSize: "12px", color: "var(--text-muted)", fontWeight: 500 };
+const kpiValue: React.CSSProperties = { fontSize: "27px", fontWeight: 600, marginTop: "6px", color: "var(--text-primary)", fontVariantNumeric: "tabular-nums", letterSpacing: "-0.025em" };
 const inputStyle: React.CSSProperties = {
-  padding: "8px 11px",
-  borderRadius: "7px",
-  border: "1px solid rgba(255, 255, 255, 0.12)",
+  padding: "8px 12px",
+  borderRadius: "9px",
+  border: "1px solid var(--border-strong)",
   fontSize: "13px",
-  background: "#09090b",
-  color: "#fafafa",
+  background: "var(--bg-elevated)",
+  color: "var(--text-primary)",
   outline: "none",
 };
-const primaryBtnStyle: React.CSSProperties = {
-  padding: "8px 14px",
-  borderRadius: "7px",
-  border: "1px solid rgba(255, 255, 255, 0.1)",
-  background: "#2563eb",
-  color: "#ffffff",
-  fontWeight: 500,
-  fontSize: "13px",
-  cursor: "pointer",
-};
-const ghostBtnStyle: React.CSSProperties = {
-  padding: "7px 12px",
-  borderRadius: "7px",
-  border: "1px solid rgba(255, 255, 255, 0.12)",
-  background: "#18181d",
-  color: "#e4e4e7",
-  fontSize: "13px",
-  fontWeight: 500,
-  cursor: "pointer",
-};
-const tableStyle: React.CSSProperties = { width: "100%", borderCollapse: "collapse", fontSize: "13px" };
-const theadRowStyle: React.CSSProperties = { textAlign: "left", borderBottom: "1px solid rgba(255, 255, 255, 0.1)", color: "#a1a1aa", fontSize: "12px" };
-const trStyle: React.CSSProperties = { borderBottom: "1px solid rgba(255, 255, 255, 0.06)" };
+const theadRowStyle: React.CSSProperties = { textAlign: "left", borderBottom: "1px solid var(--border-strong)", color: "var(--text-muted)", fontSize: "12px" };
+const trStyle: React.CSSProperties = { borderBottom: "1px solid var(--border-subtle)" };
 const thStyle: React.CSSProperties = { padding: "10px 8px", fontWeight: 500 };
-const tdStyle: React.CSSProperties = { padding: "10px 8px", color: "#e4e4e7" };
+const tdStyle: React.CSSProperties = { padding: "10px 8px", color: "var(--text-primary)" };
 const pillStyle: React.CSSProperties = {
   display: "inline-block",
   fontSize: "11px",
   fontWeight: 500,
-  padding: "2px 8px",
+  padding: "2px 9px",
   borderRadius: "9999px",
-  background: "rgba(255, 255, 255, 0.06)",
-  border: "1px solid rgba(255, 255, 255, 0.1)",
-  color: "#d4d4d8",
+  background: "var(--bg-elevated)",
+  border: "1px solid var(--border-strong)",
+  color: "var(--text-secondary)",
   marginRight: "4px",
 };

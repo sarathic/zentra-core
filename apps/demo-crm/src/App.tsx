@@ -4,6 +4,7 @@ import { CRM_MODULES } from "./crm-manifest.js";
 import "./styles.css";
 
 type RoutePath = "/" | "/customers" | "/invoices" | "/deals" | "/tickets" | "/settings/billing";
+type ThemeMode = "light" | "dark" | "system";
 
 interface CustomerRow {
   id: string;
@@ -96,7 +97,41 @@ export function App() {
     tier: "Enterprise" | "Growth";
   }>({ phone: "", billingCity: "", tier: "Growth" });
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [themeMode, setThemeMode] = useState<ThemeMode>("light");
   const zentraRef = useRef<ZentraClient | null>(null);
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem("zentra:crm:theme");
+      if (saved === "light" || saved === "dark" || saved === "system") {
+        setThemeMode(saved);
+      }
+    } catch {
+      // ignore storage failure
+    }
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      window.localStorage.setItem("zentra:crm:theme", themeMode);
+    } catch {
+      // ignore storage failure
+    }
+    const mq = window.matchMedia?.("(prefers-color-scheme: dark)");
+    const apply = () => {
+      const resolved = themeMode === "system" ? (mq?.matches ? "dark" : "light") : themeMode;
+      document.documentElement.dataset.theme = resolved;
+    };
+    apply();
+    zentraRef.current?.setThemeMode(themeMode);
+    if (mq) {
+      mq.addEventListener("change", apply);
+      return () => mq.removeEventListener("change", apply);
+    }
+    return undefined;
+  }, [themeMode]);
 
   const loadData = useCallback(async () => {
     try {
@@ -168,7 +203,7 @@ export function App() {
         "Resolve ticket TCK-91",
         "Mark invoice INV-204 as paid",
       ],
-      theme: { accentColor: "#1d4ed8" },
+      theme: { mode: themeMode, accentColor: "#1d4ed8", accentTextColor: "#ffffff" },
       onActionExecuted: () => {
         void loadData();
       },
@@ -435,12 +470,22 @@ export function App() {
 
   return (
     <div className="crm-shell">
-      <aside className="crm-sidebar">
-        <div style={{ display: "flex", alignItems: "center", gap: "10px", padding: "4px 6px 14px", borderBottom: "1px solid #e2e8f0" }}>
-          <div style={{ width: "32px", height: "32px", borderRadius: "8px", background: "#1d4ed8", color: "#ffffff", display: "grid", placeItems: "center", fontWeight: 700, fontSize: "15px" }}>A</div>
+      <div className="crm-mobile-bar">
+        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+          <div style={{ width: "26px", height: "26px", borderRadius: "7px", background: "var(--crm-accent)", color: "#ffffff", display: "grid", placeItems: "center", fontWeight: 800, fontSize: "13px" }}>A</div>
+          <span style={{ fontWeight: 600, fontSize: "14px", color: "var(--crm-text)" }}>Acme CRM</span>
+        </div>
+        <button type="button" className="crm-btn-ghost" onClick={() => setMobileNavOpen((v) => !v)}>
+          {mobileNavOpen ? "Close Menu" : "Menu"}
+        </button>
+      </div>
+
+      <aside className={`crm-sidebar ${mobileNavOpen ? "open" : ""}`}>
+        <div style={{ display: "flex", alignItems: "center", gap: "10px", padding: "4px 6px 14px", borderBottom: "1px solid var(--crm-border)" }}>
+          <div style={{ width: "30px", height: "30px", borderRadius: "9px", background: "var(--crm-accent)", color: "#ffffff", display: "grid", placeItems: "center", fontWeight: 800, fontSize: "15px" }}>A</div>
           <div>
-            <div style={{ fontWeight: 700, fontSize: "14px", color: "#0f172a" }}>Acme CRM</div>
-            <div style={{ fontSize: "11px", color: "#64748b" }}>Revenue Operations</div>
+            <div style={{ fontWeight: 600, fontSize: "14px", color: "var(--crm-text)", letterSpacing: "-0.02em" }}>Acme CRM</div>
+            <div style={{ fontSize: "11px", color: "var(--crm-muted)" }}>Revenue Operations</div>
           </div>
         </div>
 
@@ -456,20 +501,23 @@ export function App() {
             <button
               key={path}
               type="button"
-              onClick={() => navigate(path)}
+              onClick={() => {
+                navigate(path);
+                setMobileNavOpen(false);
+              }}
               className={`crm-nav-btn ${route === path ? "active" : ""}`}
             >
-              <span style={{ width: "6px", height: "6px", borderRadius: "9999px", background: route === path ? "#1d4ed8" : "#cbd5e1" }} />
+              <span style={{ width: "6px", height: "6px", borderRadius: "9999px", background: route === path ? "var(--crm-accent)" : "var(--crm-border-strong)" }} />
               {label}
             </button>
           ))}
         </nav>
 
-        <div style={{ marginTop: "auto", padding: "12px", borderRadius: "10px", background: "#f8fafc", border: "1px solid #e2e8f0", fontSize: "12px" }}>
-          <div style={{ color: "#64748b", fontSize: "11px", fontWeight: 600, marginBottom: "6px" }}>Granted Permissions</div>
+        <div style={{ marginTop: "auto", padding: "12px", borderRadius: "12px", background: "var(--crm-elevated)", border: "1px solid var(--crm-border)", fontSize: "12px" }}>
+          <div style={{ color: "var(--crm-muted)", fontSize: "11px", fontWeight: 600, marginBottom: "6px" }}>Granted Permissions</div>
           <div style={{ display: "flex", gap: "4px", flexWrap: "wrap" }}>
             {perms.map((p) => (
-              <span key={p} style={{ fontSize: "11px", padding: "2px 7px", borderRadius: "9999px", background: "#eff6ff", color: "#1d4ed8", border: "1px solid #bfdbfe", fontFamily: "JetBrains Mono, monospace" }}>
+              <span key={p} style={{ fontSize: "10.5px", padding: "2px 8px", borderRadius: "9999px", background: "var(--crm-accent-soft)", color: "var(--crm-accent-ink)", border: "1px solid var(--crm-accent-border)", fontFamily: "JetBrains Mono, monospace" }}>
                 {p}
               </span>
             ))}
@@ -480,8 +528,8 @@ export function App() {
       <div className="crm-main-wrap">
         <header className="crm-topbar">
           <div>
-            <div style={{ fontSize: "11px", color: "#64748b", fontWeight: 500 }}>Acme Corp / CRM Workspace</div>
-            <div style={{ fontSize: "16px", fontWeight: 700, color: "#0f172a" }}>
+            <div style={{ fontSize: "11px", color: "var(--crm-muted)", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.08em" }}>Acme Corp / CRM Workspace</div>
+            <div style={{ fontSize: "18px", fontWeight: 600, color: "var(--crm-text)", letterSpacing: "-0.02em" }}>
               {route === "/"
                 ? "Executive Overview"
                 : route === "/customers"
@@ -496,18 +544,33 @@ export function App() {
             </div>
           </div>
 
-          <label style={{ fontSize: "13px", color: "#334155", fontWeight: 500, display: "flex", alignItems: "center", gap: "8px" }}>
-            Role:{" "}
-            <select
-              value={persona}
-              onChange={(e) => setPersona(e.target.value as "sales_rep" | "admin")}
-              className="crm-input"
-              style={{ padding: "6px 10px" }}
-            >
-              <option value="sales_rep">Sales Rep (read-only)</option>
-              <option value="admin">Admin (full write)</option>
-            </select>
-          </label>
+          <div style={{ display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
+            <div className="crm-theme-switch" role="group" aria-label="Theme preference">
+              {(["light", "dark", "system"] as const).map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => setThemeMode(mode)}
+                  className={`crm-theme-btn ${themeMode === mode ? "active" : ""}`}
+                >
+                  {mode[0]!.toUpperCase() + mode.slice(1)}
+                </button>
+              ))}
+            </div>
+
+            <label style={{ fontSize: "13px", color: "var(--crm-secondary)", fontWeight: 500, display: "flex", alignItems: "center", gap: "8px" }}>
+              Role:{" "}
+              <select
+                value={persona}
+                onChange={(e) => setPersona(e.target.value as "sales_rep" | "admin")}
+                className="crm-input"
+                style={{ padding: "6px 10px" }}
+              >
+                <option value="sales_rep">Sales Rep (read-only)</option>
+                <option value="admin">Admin (full write)</option>
+              </select>
+            </label>
+          </div>
         </header>
 
         <div className="crm-content">
@@ -518,7 +581,7 @@ export function App() {
             </div>
             <div className="crm-card">
               <div style={kpiLabel}>Overdue Invoices</div>
-              <div style={{ ...kpiValue, color: "#dc2626" }}>{overdueInvoices.length}</div>
+              <div style={{ ...kpiValue, color: "var(--crm-err-text)" }}>{overdueInvoices.length}</div>
             </div>
             <div className="crm-card">
               <div style={kpiLabel}>Overdue Balance</div>
@@ -526,7 +589,7 @@ export function App() {
             </div>
             <div className="crm-card">
               <div style={kpiLabel}>Open Pipeline</div>
-              <div style={{ ...kpiValue, color: "#1d4ed8" }}>${pipelineTotal.toLocaleString()}</div>
+              <div style={{ ...kpiValue, color: "var(--crm-accent-ink)" }}>${pipelineTotal.toLocaleString()}</div>
             </div>
             <div className="crm-card">
               <div style={kpiLabel}>Active Support Tickets</div>
@@ -534,25 +597,26 @@ export function App() {
             </div>
             <div className="crm-card">
               <div style={kpiLabel}>Signed-In Persona</div>
-              <div style={{ ...kpiValue, fontSize: "17px", color: "#0f172a" }}>{persona === "admin" ? "Admin" : "Sales Rep"}</div>
+              <div style={{ ...kpiValue, fontSize: "17px" }}>{persona === "admin" ? "Admin" : "Sales Rep"}</div>
             </div>
           </section>
 
           {feedback && (
-            <div style={{ marginBottom: "16px", padding: "10px 14px", borderRadius: "8px", background: "#eff6ff", border: "1px solid #bfdbfe", color: "#1e3a8a", fontSize: "13px", fontWeight: 500 }}>
-              {feedback}
+            <div style={{ marginBottom: "16px", padding: "10px 14px", borderRadius: "10px", background: "var(--crm-accent-soft)", border: "1px solid var(--crm-accent-border)", color: "var(--crm-accent-ink)", fontSize: "13px", fontWeight: 500, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <span>{feedback}</span>
+              <button type="button" onClick={() => setFeedback(null)} style={{ background: "transparent", border: "none", color: "inherit", cursor: "pointer", fontSize: "15px" }}>×</button>
             </div>
           )}
 
           <main data-testid="crm-view" className="crm-card" style={{ padding: "22px" }}>
             {route === "/" && (
               <div>
-                <h2 style={{ marginTop: 0, fontSize: "17px", color: "#0f172a" }}>Welcome to Acme CRM</h2>
-                <p style={{ color: "#475569", fontSize: "14px", lineHeight: 1.6 }}>
+                <h2 style={{ marginTop: 0, fontSize: "17px", color: "var(--crm-text)", letterSpacing: "-0.015em" }}>Welcome to Acme CRM</h2>
+                <p style={{ color: "var(--crm-secondary)", fontSize: "14px", lineHeight: 1.6 }}>
                   Wired to ZENTRA verified host assertions, Action Gateway, and signed host connectors.
-                  Open the <strong style={{ color: "#1d4ed8" }}>ZENTRA</strong> assistant in the bottom-right corner (`Alt+Z`) or click below:
+                  Open the <strong style={{ color: "var(--crm-accent-ink)" }}>ZENTRA</strong> assistant in the bottom-right corner (`Alt+Z`) or click below:
                 </p>
-                <ul style={{ fontSize: "14px", lineHeight: 1.85, color: "#334155" }}>
+                <ul style={{ fontSize: "13.5px", lineHeight: 1.85, color: "var(--crm-secondary)" }}>
                   <li><strong>Navigation:</strong> <code>&quot;Where can I manage customers?&quot;</code> or <code>&quot;Open support queue&quot;</code></li>
                   <li><strong>Live R0 Read:</strong> <code>&quot;Show overdue invoices&quot;</code>, <code>&quot;Show deals in negotiation&quot;</code>, or <code>&quot;Find customers named Acme&quot;</code></li>
                   <li><strong>R1 Create:</strong> <code>&quot;Create customer Vega Robotics in Denver with phone +1-555-0177&quot;</code> (requires Admin <code>customer.write</code>)</li>
@@ -566,14 +630,17 @@ export function App() {
                   <button type="button" onClick={() => void handleResetMock()} className="crm-btn-ghost">
                     Reset Baseline Dataset
                   </button>
+                  <button type="button" onClick={() => zentraRef.current?.openWithPrompt("Show overdue invoices", true)} className="crm-btn-ghost">
+                    Ask ZENTRA: Overdue Invoices
+                  </button>
                 </div>
 
-                <h3 style={{ marginTop: "22px", marginBottom: "10px", fontSize: "14px", color: "#0f172a" }}>Recent CRM Activity</h3>
-                <div style={{ border: "1px solid #e2e8f0", borderRadius: "10px", background: "#f8fafc", overflow: "hidden" }}>
+                <h3 style={{ marginTop: "22px", marginBottom: "10px", fontSize: "14px", color: "var(--crm-text)" }}>Recent CRM Activity</h3>
+                <div style={{ border: "1px solid var(--crm-border)", borderRadius: "10px", background: "var(--crm-elevated)", overflow: "hidden" }}>
                   {activity.slice(0, 6).map((item) => (
-                    <div key={item.id} style={{ padding: "9px 13px", borderBottom: "1px solid #e2e8f0", fontSize: "13px", display: "flex", justifyContent: "space-between", gap: "12px" }}>
-                      <span><strong style={{ color: "#1d4ed8" }}>{item.actor}:</strong> {item.summary}</span>
-                      <span style={{ color: "#64748b", fontSize: "11px", whiteSpace: "nowrap" }}>{new Date(item.timestamp).toLocaleTimeString()}</span>
+                    <div key={item.id} style={{ padding: "10px 13px", borderBottom: "1px solid var(--crm-border)", fontSize: "13px", display: "flex", justifyContent: "space-between", gap: "12px" }}>
+                      <span><strong style={{ color: "var(--crm-accent-ink)" }}>{item.actor}:</strong> {item.summary}</span>
+                      <span style={{ color: "var(--crm-muted)", fontSize: "11px", whiteSpace: "nowrap" }}>{new Date(item.timestamp).toLocaleTimeString()}</span>
                     </div>
                   ))}
                 </div>
@@ -583,7 +650,7 @@ export function App() {
             {route === "/customers" && (
               <div>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "12px", flexWrap: "wrap", marginBottom: "16px" }}>
-                  <h2 style={{ margin: 0, fontSize: "17px" }}>Customer Directory</h2>
+                  <h2 style={{ margin: 0, fontSize: "17px", color: "var(--crm-text)" }}>Customer Directory</h2>
                   <input
                     type="search"
                     placeholder="Filter by name or city..."
@@ -618,13 +685,14 @@ export function App() {
                 />
                 <button
                   type="submit"
-                  style={primaryBtnStyle}
+                  className="crm-btn-primary"
                   title={persona !== "admin" ? "Requires customer.write permission" : "Add customer"}
                 >
                   Add Customer
                 </button>
               </form>
 
+              <div className="crm-table-wrap">
               <table className="crm-table">
                 <thead>
                   <tr>
@@ -637,17 +705,18 @@ export function App() {
                 </thead>
                 <tbody>
                   {visibleCustomers.map((c) => (
-                    <tr key={c.id} style={trStyle}>
-                      <td style={tdStyle}>
+                    <tr key={c.id}>
+                      <td>
                         <strong>{c.name}</strong>
-                        <div style={{ fontSize: "11px", color: "#64748b", fontFamily: "monospace" }}>{c.id}</div>
+                        <div style={{ fontSize: "11px", color: "var(--crm-muted)", fontFamily: "JetBrains Mono, monospace" }}>{c.id}</div>
                       </td>
-                      <td style={tdStyle}>
+                      <td>
                         {editingId === c.id ? (
                           <select
                             value={editingDraft.tier}
                             onChange={(e) => setEditingDraft({ ...editingDraft, tier: e.target.value as "Enterprise" | "Growth" })}
-                            style={{ padding: "4px 6px", borderRadius: "6px", border: "1px solid #94a3b8" }}
+                            className="crm-input"
+                            style={{ padding: "4px 8px" }}
                           >
                             <option value="Enterprise">Enterprise</option>
                             <option value="Growth">Growth</option>
@@ -656,33 +725,35 @@ export function App() {
                           c.tier
                         )}
                       </td>
-                      <td style={tdStyle}>
+                      <td>
                         {editingId === c.id ? (
                           <input
                             value={editingDraft.billingCity}
                             onChange={(e) => setEditingDraft({ ...editingDraft, billingCity: e.target.value })}
-                            style={{ padding: "4px 8px", borderRadius: "6px", border: "1px solid #94a3b8", width: "110px" }}
+                            className="crm-input"
+                            style={{ padding: "4px 8px", width: "120px" }}
                           />
                         ) : (
                           c.billingCity
                         )}
                       </td>
-                      <td style={tdStyle}>
+                      <td>
                         {editingId === c.id ? (
                           <input
                             value={editingDraft.phone}
                             onChange={(e) => setEditingDraft({ ...editingDraft, phone: e.target.value })}
-                            style={{ padding: "4px 8px", borderRadius: "6px", border: "1px solid #94a3b8", width: "130px" }}
+                            className="crm-input"
+                            style={{ padding: "4px 8px", width: "140px" }}
                           />
                         ) : (
                           c.phone
                         )}
                       </td>
-                      <td style={tdStyle}>
+                      <td>
                         {editingId === c.id ? (
                           <div style={{ display: "flex", gap: "6px" }}>
-                            <button type="button" onClick={() => void handleSaveCustomerEdit(c.id)} style={smallBtnStyle}>Save</button>
-                            <button type="button" onClick={() => setEditingId(null)} style={ghostBtnStyle}>Cancel</button>
+                            <button type="button" onClick={() => void handleSaveCustomerEdit(c.id)} className="crm-btn-primary" style={{ padding: "5px 11px", fontSize: "12px" }}>Save</button>
+                            <button type="button" onClick={() => setEditingId(null)} className="crm-btn-ghost">Cancel</button>
                           </div>
                         ) : (
                           <button
@@ -691,7 +762,7 @@ export function App() {
                               setEditingId(c.id);
                               setEditingDraft({ phone: c.phone, billingCity: c.billingCity, tier: c.tier });
                             }}
-                            style={ghostBtnStyle}
+                            className="crm-btn-ghost"
                           >
                             Edit Record
                           </button>
@@ -701,29 +772,22 @@ export function App() {
                   ))}
                 </tbody>
               </table>
+              </div>
             </div>
           )}
 
           {route === "/invoices" && (
             <div>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px", marginBottom: "16px" }}>
-                <h2 style={{ margin: 0 }}>Invoices</h2>
-                <div style={{ display: "flex", gap: "6px" }}>
+                <h2 style={{ margin: 0, fontSize: "17px", color: "var(--crm-text)" }}>Invoices</h2>
+                <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
                   {(["all", "overdue", "open", "paid"] as const).map((status) => (
                     <button
                       key={status}
                       type="button"
                       onClick={() => setInvoiceFilter(status)}
-                      style={{
-                        padding: "6px 12px",
-                        borderRadius: "9999px",
-                        border: invoiceFilter === status ? "1px solid #1d4ed8" : "1px solid #cbd5e1",
-                        background: invoiceFilter === status ? "#1d4ed8" : "#ffffff",
-                        color: invoiceFilter === status ? "#ffffff" : "#334155",
-                        fontSize: "12px",
-                        fontWeight: 600,
-                        cursor: "pointer",
-                      }}
+                      className={invoiceFilter === status ? "crm-btn-primary" : "crm-btn-ghost"}
+                      style={{ fontSize: "12px", padding: "5px 12px" }}
                     >
                       {status.toUpperCase()}
                     </button>
@@ -731,6 +795,7 @@ export function App() {
                 </div>
               </div>
 
+              <div className="crm-table-wrap">
               <table className="crm-table">
                 <thead>
                   <tr>
@@ -751,38 +816,45 @@ export function App() {
                         <span
                           style={{
                             fontSize: "11px",
-                            fontWeight: 700,
+                            fontWeight: 600,
                             padding: "3px 9px",
                             borderRadius: "9999px",
-                            background: inv.status === "overdue" ? "#fee2e2" : inv.status === "paid" ? "#dcfce7" : "#fef3c7",
-                            color: inv.status === "overdue" ? "#991b1b" : inv.status === "paid" ? "#166534" : "#92400e",
+                            background: inv.status === "overdue" ? "var(--crm-err-bg)" : inv.status === "paid" ? "var(--crm-ok-bg)" : "var(--crm-warn-bg)",
+                            color: inv.status === "overdue" ? "var(--crm-err-text)" : inv.status === "paid" ? "var(--crm-ok-text)" : "var(--crm-warn-text)",
+                            border: inv.status === "overdue" ? "1px solid var(--crm-err-border)" : inv.status === "paid" ? "1px solid var(--crm-ok-border)" : "1px solid var(--crm-warn-border)",
                           }}
                         >
                           {inv.status.toUpperCase()}{inv.daysOverdue > 0 ? ` (${inv.daysOverdue}d)` : ""}
                         </span>
                       </td>
-                      <td style={tdStyle}>
-                        {inv.status !== "paid" && (
-                          <div style={{ display: "flex", gap: "6px" }}>
-                            <button type="button" onClick={() => void handleMarkPaid(inv.id)} style={ghostBtnStyle}>
-                              Mark Paid
-                            </button>
-                            <button type="button" onClick={() => void handleSendReminder(inv.id)} style={ghostBtnStyle}>
-                              Send Reminder
-                            </button>
-                          </div>
-                        )}
+                      <td>
+                        <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+                          {inv.status !== "paid" && (
+                            <>
+                              <button type="button" onClick={() => void handleMarkPaid(inv.id)} className="crm-btn-ghost">
+                                Mark Paid
+                              </button>
+                              <button type="button" onClick={() => void handleSendReminder(inv.id)} className="crm-btn-ghost">
+                                Send Reminder
+                              </button>
+                            </>
+                          )}
+                          <button type="button" onClick={() => zentraRef.current?.openWithPrompt(`Mark invoice ${inv.id} as paid`)} className="crm-btn-ghost">
+                            Ask AI
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
+              </div>
             </div>
           )}
 
           {route === "/deals" && (
             <div>
-              <h2 style={{ marginTop: 0 }}>Sales Pipeline</h2>
+              <h2 style={{ marginTop: 0, fontSize: "17px", color: "var(--crm-text)" }}>Sales Pipeline</h2>
               <form onSubmit={(e) => void handleAddDeal(e)} style={formPanelStyle}>
                 <select
                   value={newDeal.customerId}
@@ -808,9 +880,10 @@ export function App() {
                   onChange={(e) => setNewDeal({ ...newDeal, amountUsd: e.target.value })}
                   style={{ ...inputStyle, width: "120px" }}
                 />
-                <button type="submit" style={primaryBtnStyle}>Create Deal</button>
+                <button type="submit" className="crm-btn-primary">Create Deal</button>
               </form>
 
+              <div className="crm-table-wrap">
               <table className="crm-table">
                 <thead>
                   <tr>
@@ -823,16 +896,17 @@ export function App() {
                 </thead>
                 <tbody>
                   {deals.map((d) => (
-                    <tr key={d.id} style={trStyle}>
-                      <td style={tdStyle}><strong>{d.title}</strong> <span style={{ color: "#64748b", fontSize: "11px" }}>({d.id})</span></td>
-                      <td style={tdStyle}>{d.customerName}</td>
-                      <td style={tdStyle}>${d.amountUsd.toLocaleString()}</td>
-                      <td style={tdStyle}>
+                    <tr key={d.id}>
+                      <td><strong>{d.title}</strong> <span style={{ color: "var(--crm-muted)", fontSize: "11px" }}>({d.id})</span></td>
+                      <td>{d.customerName}</td>
+                      <td style={{ fontVariantNumeric: "tabular-nums" }}>${d.amountUsd.toLocaleString()}</td>
+                      <td>
                         <select
                           aria-label={`Stage for ${d.id}`}
                           value={d.stage}
                           onChange={(e) => void handleUpdateDealStage(d.id, e.target.value as DealRow["stage"])}
-                          style={{ padding: "3px 6px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "12px", fontWeight: 600 }}
+                          className="crm-input"
+                          style={{ padding: "4px 8px", fontSize: "12px", fontWeight: 600 }}
                         >
                           <option value="qualifying">QUALIFYING</option>
                           <option value="proposal">PROPOSAL</option>
@@ -840,23 +914,29 @@ export function App() {
                           <option value="closed_won">CLOSED WON</option>
                         </select>
                       </td>
-                      <td style={tdStyle}>
-                        {d.stage !== "closed_won" && (
-                          <button type="button" onClick={() => void handleAdvanceDeal(d.id)} style={ghostBtnStyle}>
-                            Advance Stage
+                      <td>
+                        <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+                          {d.stage !== "closed_won" && (
+                            <button type="button" onClick={() => void handleAdvanceDeal(d.id)} className="crm-btn-ghost">
+                              Advance Stage
+                            </button>
+                          )}
+                          <button type="button" onClick={() => zentraRef.current?.openWithPrompt(`Advance deal ${d.id}`)} className="crm-btn-ghost">
+                            Ask AI
                           </button>
-                        )}
+                        </div>
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
+              </div>
             </div>
           )}
 
           {route === "/tickets" && (
             <div>
-              <h2 style={{ marginTop: 0 }}>Customer Support Queue</h2>
+              <h2 style={{ marginTop: 0, fontSize: "17px", color: "var(--crm-text)" }}>Customer Support Queue</h2>
               <form onSubmit={(e) => void handleAddTicket(e)} style={formPanelStyle}>
                 <select
                   value={newTicket.customerId}
@@ -883,9 +963,10 @@ export function App() {
                   <option value="medium">Medium Priority</option>
                   <option value="high">High Priority</option>
                 </select>
-                <button type="submit" style={primaryBtnStyle}>Log Ticket</button>
+                <button type="submit" className="crm-btn-primary">Log Ticket</button>
               </form>
 
+              <div className="crm-table-wrap">
               <table className="crm-table">
                 <thead>
                   <tr>
@@ -899,14 +980,15 @@ export function App() {
                 <tbody>
                   {tickets.map((t) => (
                     <tr key={t.id}>
-                      <td><strong>{t.subject}</strong> <span style={{ color: "#64748b", fontSize: "11px" }}>({t.id})</span></td>
+                      <td><strong>{t.subject}</strong> <span style={{ color: "var(--crm-muted)", fontSize: "11px" }}>({t.id})</span></td>
                       <td>{t.customerName}</td>
                       <td>
                         <select
                           aria-label={`Priority for ${t.id}`}
                           value={t.priority}
                           onChange={(e) => void handleUpdateTicketPriority(t.id, e.target.value as TicketRow["priority"])}
-                          style={{ ...inputStyle, padding: "4px 7px", fontSize: "12px" }}
+                          className="crm-input"
+                          style={{ padding: "4px 8px", fontSize: "12px" }}
                         >
                           <option value="low">LOW</option>
                           <option value="medium">MEDIUM</option>
@@ -914,33 +996,39 @@ export function App() {
                         </select>
                       </td>
                       <td>
-                        <span style={{ fontSize: "11px", fontWeight: 700, padding: "3px 9px", borderRadius: "9999px", background: t.status === "resolved" ? "#dcfce7" : t.status === "escalated" ? "#fee2e2" : "#fef3c7", color: t.status === "resolved" ? "#166534" : t.status === "escalated" ? "#991b1b" : "#92400e" }}>
+                        <span style={{ fontSize: "11px", fontWeight: 600, padding: "3px 9px", borderRadius: "9999px", background: t.status === "resolved" ? "var(--crm-ok-bg)" : t.status === "escalated" ? "var(--crm-err-bg)" : "var(--crm-warn-bg)", color: t.status === "resolved" ? "var(--crm-ok-text)" : t.status === "escalated" ? "var(--crm-err-text)" : "var(--crm-warn-text)", border: t.status === "resolved" ? "1px solid var(--crm-ok-border)" : t.status === "escalated" ? "1px solid var(--crm-err-border)" : "1px solid var(--crm-warn-border)" }}>
                           {t.status.toUpperCase()}
                         </span>
                       </td>
-                      <td style={tdStyle}>
-                        {t.status !== "resolved" && (
-                          <button type="button" onClick={() => void handleResolveTicket(t.id)} style={ghostBtnStyle}>
-                            Resolve
+                      <td>
+                        <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+                          {t.status !== "resolved" && (
+                            <button type="button" onClick={() => void handleResolveTicket(t.id)} className="crm-btn-ghost">
+                              Resolve
+                            </button>
+                          )}
+                          <button type="button" onClick={() => zentraRef.current?.openWithPrompt(`Resolve ticket ${t.id}`)} className="crm-btn-ghost">
+                            Ask AI
                           </button>
-                        )}
+                        </div>
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
+              </div>
             </div>
           )}
 
           {route === "/settings/billing" && (
             <div>
-              <h2 style={{ marginTop: 0, fontSize: "17px" }}>Billing Settings</h2>
+              <h2 style={{ marginTop: 0, fontSize: "17px", color: "var(--crm-text)" }}>Billing Settings</h2>
               {persona !== "admin" ? (
-                <div style={{ padding: "14px", borderRadius: "10px", background: "#fef2f2", border: "1px solid #fecaca", color: "#991b1b", fontSize: "14px" }}>
+                <div style={{ padding: "14px", borderRadius: "10px", background: "var(--crm-err-bg)", border: "1px solid var(--crm-err-border)", color: "var(--crm-err-text)", fontSize: "14px" }}>
                   Access restricted: <code>billing.admin</code> permission is required to view or modify billing settings. Switch role to <strong>Admin</strong> to unlock.
                 </div>
               ) : (
-                <form onSubmit={(e) => void handleSavePolicy(e)} style={{ display: "flex", flexDirection: "column", gap: "12px", maxWidth: "420px", fontSize: "14px" }}>
+                <form onSubmit={(e) => void handleSavePolicy(e)} style={{ display: "flex", flexDirection: "column", gap: "12px", maxWidth: "420px", fontSize: "14px", color: "var(--crm-secondary)" }}>
                   <label style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
                     Overdue Alert Threshold (days)
                     <input
@@ -970,7 +1058,7 @@ export function App() {
                     />
                     Send automated dunning reminders for overdue invoices
                   </label>
-                  <button type="submit" style={{ ...primaryBtnStyle, alignSelf: "flex-start" }}>Save Billing Policy</button>
+                  <button type="submit" className="crm-btn-primary" style={{ alignSelf: "flex-start" }}>Save Billing Policy</button>
                 </form>
               )}
             </div>
@@ -988,50 +1076,18 @@ const formPanelStyle: React.CSSProperties = {
   flexWrap: "wrap",
   marginBottom: "16px",
   padding: "12px",
-  background: "#f8fafc",
-  borderRadius: "10px",
-  border: "1px solid #e2e8f0",
+  background: "var(--crm-elevated)",
+  borderRadius: "12px",
+  border: "1px solid var(--crm-border)",
 };
-const trStyle: React.CSSProperties = { borderBottom: "1px solid #f1f5f9" };
-const kpiLabel: React.CSSProperties = { fontSize: "11px", color: "#64748b", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.04em" };
-const kpiValue: React.CSSProperties = { fontSize: "24px", fontWeight: 700, marginTop: "6px", color: "#0f172a", fontVariantNumeric: "tabular-nums" };
+const kpiLabel: React.CSSProperties = { fontSize: "11px", color: "var(--crm-muted)", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.06em" };
+const kpiValue: React.CSSProperties = { fontSize: "24px", fontWeight: 600, marginTop: "6px", color: "var(--crm-text)", fontVariantNumeric: "tabular-nums", letterSpacing: "-0.02em" };
 const inputStyle: React.CSSProperties = {
-  padding: "8px 11px",
-  borderRadius: "8px",
-  border: "1px solid #cbd5e1",
+  padding: "8px 12px",
+  borderRadius: "9px",
+  border: "1px solid var(--crm-border-strong)",
   fontSize: "13px",
-  background: "#ffffff",
-  color: "#0f172a",
+  background: "var(--crm-elevated)",
+  color: "var(--crm-text)",
   outline: "none",
 };
-const primaryBtnStyle: React.CSSProperties = {
-  padding: "8px 14px",
-  borderRadius: "8px",
-  border: "none",
-  background: "#1d4ed8",
-  color: "#ffffff",
-  fontWeight: 600,
-  fontSize: "13px",
-  cursor: "pointer",
-};
-const smallBtnStyle: React.CSSProperties = {
-  padding: "5px 11px",
-  borderRadius: "7px",
-  border: "none",
-  background: "#1d4ed8",
-  color: "#ffffff",
-  fontSize: "12px",
-  fontWeight: 600,
-  cursor: "pointer",
-};
-const ghostBtnStyle: React.CSSProperties = {
-  padding: "5px 11px",
-  borderRadius: "7px",
-  border: "1px solid #cbd5e1",
-  background: "#ffffff",
-  color: "#334155",
-  fontSize: "12px",
-  fontWeight: 500,
-  cursor: "pointer",
-};
-const tdStyle: React.CSSProperties = { padding: "11px 8px", color: "#0f172a" };
