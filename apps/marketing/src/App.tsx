@@ -7,6 +7,13 @@ import {
   type ZentraWidgetElement,
 } from "@zentra/widget";
 import { createAssistantMessage } from "./marketing-copilot.js";
+import {
+  COMPARISON_ROWS,
+  FAQ_ITEMS,
+  PRICING_TIERS,
+  calculateEstimate,
+  type BillingCycle,
+} from "./pricing-data.js";
 import "./styles.css";
 
 type SnippetTab = "sdk" | "assertion" | "policy";
@@ -57,7 +64,20 @@ export function App() {
   const [contactEmail, setContactEmail] = useState("");
   const [contactTeam, setContactTeam] = useState("");
   const [contactSubmitted, setContactSubmitted] = useState(false);
+  const [billingCycle, setBillingCycle] = useState<BillingCycle>("annual");
+  const [estApps, setEstApps] = useState(2);
+  const [estActions, setEstActions] = useState(35_000);
+  const [estVpc, setEstVpc] = useState(false);
+  const [selectedPlanNote, setSelectedPlanNote] = useState<string | null>(null);
+  const [openFaqId, setOpenFaqId] = useState<string | null>(FAQ_ITEMS[0]?.id ?? null);
   const widgetRef = useRef<ZentraWidgetElement | null>(null);
+
+  const estimate = calculateEstimate({
+    apps: estApps,
+    monthlyActions: estActions,
+    requireVpc: estVpc,
+    billingCycle,
+  });
 
   useEffect(() => {
     try {
@@ -104,10 +124,12 @@ export function App() {
       "Ask about ZENTRA architecture, zero data leak security, 3-step SDK embedding, or jump directly to our live CRM, HRMS, and Studio demos.";
     el.suggestedPrompts = [
       "How does ZENTRA prevent data leaks?",
+      "What plans and pricing do you offer?",
       "How do we integrate the SDK?",
       "Show live CRM, HRMS & Studio demos",
     ];
     el.quickCommands = [
+      { command: "/pricing", label: "Jump to Pricing & Estimator", prompt: "What plans and pricing do you offer?" },
       { command: "/security", label: "Jump to Security Architecture", prompt: "How does ZENTRA prevent data leaks?" },
       { command: "/integration", label: "Jump to 3-Step SDK Integration", prompt: "How do we integrate the SDK?" },
       { command: "/demos", label: "Explore Live Workspaces", prompt: "Show live CRM, HRMS & Studio demos" },
@@ -130,7 +152,15 @@ export function App() {
       }, 280);
     };
 
-    const allowedSections = new Set(["architecture", "security", "integration", "demos"]);
+    const allowedSections = new Set([
+      "architecture",
+      "security",
+      "pricing",
+      "integration",
+      "demos",
+      "faq",
+      "onboarding",
+    ]);
     const onNavigate = (event: Event) => {
       const custom = event as CustomEvent<WidgetNavigationAction>;
       if (!allowedSections.has(custom.detail.routeKey)) {
@@ -187,9 +217,16 @@ export function App() {
     }
   };
 
+  const selectPlanForOnboarding = (summary: string) => {
+    setSelectedPlanNote(summary.slice(0, 140));
+    setContactSubmitted(false);
+    document.getElementById("onboarding")?.scrollIntoView({ behavior: "smooth" });
+  };
+
   const handleContactSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!contactEmail.trim()) return;
+    const cleanEmail = contactEmail.trim().slice(0, 120);
+    if (!cleanEmail) return;
     setContactSubmitted(true);
     setContactEmail("");
     setContactTeam("");
@@ -207,8 +244,10 @@ export function App() {
           <nav className="mkt-links" aria-label="Primary navigation">
             <a href="#architecture">Architecture</a>
             <a href="#security">Security</a>
+            <a href="#pricing">Pricing</a>
             <a href="#integration">Integration</a>
             <a href="#demos">Live Demos</a>
+            <a href="#faq">FAQ</a>
           </nav>
 
           <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
@@ -427,6 +466,241 @@ export function App() {
           </div>
         </section>
 
+        <section id="pricing" style={{ padding: "48px 0" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", flexWrap: "wrap", gap: "16px", marginBottom: "24px" }}>
+            <div>
+              <div style={{ fontSize: "12px", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.08em", color: "var(--mkt-accent-ink)" }}>
+                Transparent Pricing
+              </div>
+              <h2 style={{ fontSize: "26px", margin: "6px 0 8px", letterSpacing: "-0.025em" }}>
+                Predictable pricing from local POC to private VPC
+              </h2>
+              <p style={{ margin: 0, color: "var(--mkt-secondary)", fontSize: "14px", maxWidth: "600px" }}>
+                Start forever free self-hosted, scale per connected application on Team, or isolate everything inside your own Enterprise VPC.
+              </p>
+            </div>
+
+            <div className="mkt-billing-toggle" role="group" aria-label="Billing interval">
+              <button
+                type="button"
+                className={`mkt-billing-btn ${billingCycle === "monthly" ? "active" : ""}`}
+                onClick={() => setBillingCycle("monthly")}
+              >
+                Monthly
+              </button>
+              <button
+                type="button"
+                className={`mkt-billing-btn ${billingCycle === "annual" ? "active" : ""}`}
+                onClick={() => setBillingCycle("annual")}
+              >
+                Annual <span className="mkt-save-tag">Save 20%</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="mkt-grid-3">
+            {PRICING_TIERS.map((tier) => {
+              const displayPrice =
+                billingCycle === "annual" ? tier.annualPricePerApp : tier.monthlyPricePerApp;
+              return (
+                <div
+                  key={tier.id}
+                  className={`mkt-card mkt-tier-card ${tier.featured ? "mkt-tier-featured" : ""}`}
+                >
+                  <div>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", marginBottom: "10px" }}>
+                      <h3 style={{ margin: 0, fontSize: "18px", fontWeight: 700 }}>{tier.name}</h3>
+                      <span className="mkt-pill" style={{ fontSize: "11px", padding: "3px 9px" }}>{tier.badge}</span>
+                    </div>
+
+                    <div style={{ display: "flex", alignItems: "baseline", gap: "8px", margin: "12px 0 8px" }}>
+                      <span style={{ fontSize: "34px", fontWeight: 800, letterSpacing: "-0.03em" }}>
+                        {displayPrice === null ? "Custom" : `$${displayPrice}`}
+                      </span>
+                      <span style={{ fontSize: "12.5px", color: "var(--mkt-muted)", fontWeight: 500 }}>
+                        {displayPrice === null
+                          ? tier.priceUnit
+                          : displayPrice === 0
+                            ? tier.priceUnit
+                            : billingCycle === "annual"
+                              ? `${tier.priceUnit} (billed annually)`
+                              : tier.priceUnit}
+                      </span>
+                    </div>
+
+                    <p style={{ margin: "0 0 18px", fontSize: "13px", lineHeight: 1.55, color: "var(--mkt-secondary)" }}>
+                      {tier.tagline}
+                    </p>
+
+                    <ul className="mkt-tier-list">
+                      {tier.highlights.map((feat) => (
+                        <li key={feat}>
+                          <span style={{ color: "var(--mkt-accent-ink)", fontWeight: 700 }}>✓</span>
+                          <span>{feat}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  {tier.ctaMode === "studio" ? (
+                    <a href="http://localhost:3100" target="_blank" rel="noreferrer" className="mkt-btn-ghost" style={{ width: "100%" }}>
+                      {tier.ctaLabel} ↗
+                    </a>
+                  ) : (
+                    <button
+                      type="button"
+                      className={tier.featured ? "mkt-btn-primary" : "mkt-btn-ghost"}
+                      style={{ width: "100%" }}
+                      onClick={() =>
+                        selectPlanForOnboarding(
+                          `${tier.name} (${billingCycle}${displayPrice !== null ? `, $${displayPrice}/mo per app` : ", Custom VPC"})`,
+                        )
+                      }
+                    >
+                      {tier.ctaLabel}
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="mkt-card" style={{ marginTop: "20px", padding: "26px" }}>
+            <div className="mkt-grid-2" style={{ alignItems: "center", gap: "28px" }}>
+              <div>
+                <div style={{ fontSize: "11.5px", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.07em", color: "var(--mkt-accent-ink)", marginBottom: "6px" }}>
+                  Interactive Usage Estimator
+                </div>
+                <h3 style={{ margin: "0 0 14px", fontSize: "19px", fontWeight: 700 }}>
+                  Estimate your monthly ZENTRA footprint
+                </h3>
+
+                <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+                  <div>
+                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: "13px", fontWeight: 600, marginBottom: "6px" }}>
+                      <label htmlFor="est-apps-slider">Connected Host Applications</label>
+                      <span>{estApps} {estApps === 1 ? "app" : "apps"}</span>
+                    </div>
+                    <input
+                      id="est-apps-slider"
+                      className="mkt-estimator-slider"
+                      type="range"
+                      min={1}
+                      max={15}
+                      step={1}
+                      value={estApps}
+                      onChange={(e) => setEstApps(Number(e.target.value))}
+                    />
+                  </div>
+
+                  <div>
+                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: "13px", fontWeight: 600, marginBottom: "6px" }}>
+                      <label htmlFor="est-actions-slider">Guarded AI Actions / Month</label>
+                      <span>{estActions.toLocaleString()}</span>
+                    </div>
+                    <input
+                      id="est-actions-slider"
+                      className="mkt-estimator-slider"
+                      type="range"
+                      min={1000}
+                      max={300000}
+                      step={2500}
+                      value={estActions}
+                      onChange={(e) => setEstActions(Number(e.target.value))}
+                    />
+                  </div>
+
+                  <label style={{ display: "flex", alignItems: "center", gap: "10px", fontSize: "13px", fontWeight: 500, color: "var(--mkt-secondary)", cursor: "pointer" }}>
+                    <input
+                      type="checkbox"
+                      checked={estVpc}
+                      onChange={(e) => setEstVpc(e.target.checked)}
+                    />
+                    Require private VPC / air-gapped deployment &amp; 99.99% SLA
+                  </label>
+                </div>
+              </div>
+
+              <div style={{ padding: "20px", borderRadius: "14px", background: "var(--mkt-elevated)", border: "1px solid var(--mkt-border)" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", marginBottom: "8px" }}>
+                  <span style={{ fontSize: "12px", fontWeight: 700, color: "var(--mkt-muted)", textTransform: "uppercase" }}>
+                    Recommended Plan
+                  </span>
+                  <span className="mkt-pill" style={{ fontSize: "11px" }}>
+                    {estimate.recommendedTier === "developer"
+                      ? "Developer"
+                      : estimate.recommendedTier === "team"
+                        ? "Team"
+                        : "Enterprise"}
+                  </span>
+                </div>
+
+                <div style={{ display: "flex", alignItems: "baseline", gap: "8px", margin: "8px 0 6px" }}>
+                  <span style={{ fontSize: "32px", fontWeight: 800, letterSpacing: "-0.03em" }}>
+                    {estimate.monthlyEquivalent === null ? "Custom Quote" : `$${estimate.monthlyEquivalent}/mo`}
+                  </span>
+                  {estimate.monthlyEquivalent !== null && estimate.monthlyEquivalent > 0 && (
+                    <span style={{ fontSize: "12.5px", color: "var(--mkt-muted)" }}>
+                      ({billingCycle} billing)
+                    </span>
+                  )}
+                </div>
+
+                <p style={{ margin: "0 0 12px", fontSize: "13px", color: "var(--mkt-secondary)", lineHeight: 1.55 }}>
+                  {estimate.reason}
+                </p>
+
+                {estimate.recommendedTier === "team" && billingCycle === "annual" && (
+                  <div style={{ fontSize: "12px", fontWeight: 600, color: "var(--mkt-ok-text)", marginBottom: "14px" }}>
+                    Annual billing saves ${estimate.annualSavings.toLocaleString()}/year across {estApps} apps.
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  className="mkt-btn-primary"
+                  style={{ width: "100%" }}
+                  onClick={() =>
+                    selectPlanForOnboarding(
+                      `${estimate.recommendedTier.toUpperCase()} estimate: ${estApps} app(s), ${estActions.toLocaleString()} actions/mo (${estimate.monthlyEquivalent === null ? "Custom VPC" : `$${estimate.monthlyEquivalent}/mo ${billingCycle}`})`,
+                    )
+                  }
+                >
+                  Apply Estimate to Onboarding Request
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div style={{ marginTop: "24px" }}>
+            <h3 style={{ margin: "0 0 12px", fontSize: "17px", fontWeight: 700 }}>
+              Plan Comparison &amp; Security Guarantees
+            </h3>
+            <div className="mkt-table-wrap">
+              <table className="mkt-table">
+                <thead>
+                  <tr>
+                    <th>Capability</th>
+                    <th>Developer</th>
+                    <th>Team</th>
+                    <th>Enterprise</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {COMPARISON_ROWS.map((row) => (
+                    <tr key={row.feature}>
+                      <td style={{ fontWeight: 600 }}>{row.feature}</td>
+                      <td style={{ color: "var(--mkt-secondary)" }}>{row.developer}</td>
+                      <td style={{ color: "var(--mkt-secondary)" }}>{row.team}</td>
+                      <td style={{ color: "var(--mkt-secondary)" }}>{row.enterprise}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
         <section id="demos" style={{ padding: "48px 0" }}>
           <div style={{ marginBottom: "22px" }}>
             <div style={{ fontSize: "12px", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.08em", color: "var(--mkt-accent-ink)" }}>
@@ -476,7 +750,38 @@ export function App() {
           </div>
         </section>
 
-        <section style={{ padding: "36px 0 72px" }}>
+        <section id="faq" style={{ padding: "32px 0 16px" }}>
+          <div style={{ marginBottom: "20px" }}>
+            <div style={{ fontSize: "12px", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.08em", color: "var(--mkt-accent-ink)" }}>
+              Frequently Asked Questions
+            </div>
+            <h2 style={{ fontSize: "24px", margin: "6px 0 0", letterSpacing: "-0.025em" }}>
+              Billing, compliance, and deployment details
+            </h2>
+          </div>
+
+          <div className="mkt-faq-list">
+            {FAQ_ITEMS.map((item) => {
+              const expanded = openFaqId === item.id;
+              return (
+                <div key={item.id} className="mkt-faq-item">
+                  <button
+                    type="button"
+                    className="mkt-faq-trigger"
+                    aria-expanded={expanded}
+                    onClick={() => setOpenFaqId(expanded ? null : item.id)}
+                  >
+                    <span>{item.question}</span>
+                    <span style={{ fontSize: "18px", color: "var(--mkt-muted)" }}>{expanded ? "−" : "+"}</span>
+                  </button>
+                  {expanded && <p className="mkt-faq-body">{item.answer}</p>}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        <section id="onboarding" style={{ padding: "36px 0 72px" }}>
           <div className="mkt-card" style={{ padding: "28px", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "20px" }}>
             <div style={{ maxWidth: "460px" }}>
               <h2 style={{ margin: "0 0 8px", fontSize: "21px", letterSpacing: "-0.02em" }}>
@@ -485,6 +790,19 @@ export function App() {
               <p style={{ margin: 0, fontSize: "13.5px", color: "var(--mkt-secondary)", lineHeight: 1.6 }}>
                 Request an architecture walkthrough or generate sandbox credentials for your engineering team.
               </p>
+              {selectedPlanNote && (
+                <div style={{ marginTop: "10px", display: "inline-flex", alignItems: "center", gap: "8px", padding: "5px 10px", borderRadius: "9999px", background: "var(--mkt-accent-soft)", border: "1px solid var(--mkt-accent-border)", color: "var(--mkt-accent-ink)", fontSize: "12px", fontWeight: 600 }}>
+                  <span>Selected: {selectedPlanNote}</span>
+                  <button
+                    type="button"
+                    aria-label="Clear selected plan"
+                    onClick={() => setSelectedPlanNote(null)}
+                    style={{ border: "none", background: "transparent", color: "inherit", cursor: "pointer", fontWeight: 700, padding: 0 }}
+                  >
+                    ×
+                  </button>
+                </div>
+              )}
             </div>
 
             {contactSubmitted ? (

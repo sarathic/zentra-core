@@ -27,4 +27,12 @@ describe("marketing copilot helper", () => {
     expect(xssPayload.reasoningSteps[0]?.status).toBe("denied");
     expect(xssPayload.content.toLowerCase()).toContain("blocked");
   });
+
+  it("answers pricing and tier questions with #pricing navigation target", () => {
+    const reply = buildMarketingReply("What plans and pricing do you offer?");
+    expect(reply.scrollTarget).toBe("pricing");
+    expect(reply.content).toContain("$99/mo");
+    expect(reply.content).toContain("$79/mo");
+    expect(reply.reasoningSteps.length).toBe(3);
+  });
 });

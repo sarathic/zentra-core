@@ -53,6 +53,28 @@ export function buildMarketingReply(prompt: string): MarketingReply {
     };
   }
 
+  if (
+    lower.includes("pric") ||
+    lower.includes("cost") ||
+    lower.includes("plan") ||
+    lower.includes("tier") ||
+    lower.includes("bill") ||
+    lower.includes("faq") ||
+    lower.includes("estimat")
+  ) {
+    return {
+      content:
+        "ZENTRA offers 3 transparent tiers: Developer ($0 forever free self-hosted for 1 app / 2,500 guarded actions/mo), Team ($99/mo per app or $79/mo billed annually with 20% off, 25k actions/app included), and Enterprise (custom annual VPC / air-gapped deployment, 7-year audit retention, and 99.99% SLA).",
+      reasoningSteps: [
+        { label: "pricing.developer → $0 forever (1 app, 2,500 actions/mo)", status: "info" },
+        { label: "pricing.team → $99/mo ($79/mo annual, 25,000 actions/app)", status: "allowed" },
+        { label: "pricing.enterprise → Dedicated VPC, BYO KMS/LLM & 99.99% SLA", status: "info" },
+      ],
+      scrollTarget: "pricing",
+      sectionLabel: "Pricing & Estimator",
+    };
+  }
+
   if (lower.includes("demo") || lower.includes("crm") || lower.includes("hrms") || lower.includes("studio")) {
     return {
       content:
