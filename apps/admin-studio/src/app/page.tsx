@@ -1,7 +1,24 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type StudioRole } from "@zentra/shared-types";
+import type {
+  WidgetMessage,
+  WidgetNavigationAction,
+  WidgetThemeMode,
+  ZentraWidgetElement,
+} from "@zentra/widget";
+import { StudioMetricsPanel } from "../components/StudioMetricsPanel";
+import {
+  buildAuditTimeline,
+  buildRiskBreakdown,
+  buildTopActions,
+  filterStudioWorkspaceData,
+  type AuditOutcomeFilter,
+  type StudioTimeRange,
+  type ToolRiskFilter,
+} from "../lib/studio-analytics";
+import { buildStudioAssistantMessage, type StudioCopilotSnapshot } from "../lib/studio-copilot";
 import {
   StudioApiClient,
   type StudioAuditEvent,
@@ -92,6 +109,11 @@ export default function StudioHomePage() {
     publicKey: string;
   } | null>(null);
   const [toolFilter, setToolFilter] = useState<"all" | "approved" | "pending">("all");
+  const [toolRiskFilter, setToolRiskFilter] = useState<ToolRiskFilter>("all");
+  const [auditOutcomeFilter, setAuditOutcomeFilter] = useState<AuditOutcomeFilter>("all");
+  const [envScopeId, setEnvScopeId] = useState<string>("all");
+  const [globalQuery, setGlobalQuery] = useState("");
+  const [timeRange, setTimeRange] = useState<StudioTimeRange>("all");
   const [toolQuery, setToolQuery] = useState("");
   const [playgroundPreset, setPlaygroundPreset] = useState("crm_sales_rep");
   const [playgroundPerms, setPlaygroundPerms] = useState("customer.read, invoice.read");
@@ -102,6 +124,16 @@ export default function StudioHomePage() {
   const [showStatusBanner, setShowStatusBanner] = useState(true);
   const [copiedLabel, setCopiedLabel] = useState("");
   const [themeMode, setThemeMode] = useState<ThemeMode>("light");
+  const widgetRef = useRef<ZentraWidgetElement | null>(null);
+  const copilotSnapshotRef = useRef<StudioCopilotSnapshot>({
+    overview: null,
+    tools: [],
+    sources: [],
+    auditLogs: [],
+    conversations: [],
+    scopeLabel: "All Apps & Environments",
+    activeRole: "not connected",
+  });
 
   useEffect(() => {
     try {
@@ -127,12 +159,132 @@ export default function StudioHomePage() {
       document.documentElement.dataset.theme = resolved;
     };
     apply();
+    if (widgetRef.current) {
+      widgetRef.current.themeMode = themeMode;
+    }
     if (mq) {
       mq.addEventListener("change", apply);
       return () => mq.removeEventListener("change", apply);
     }
     return undefined;
   }, [themeMode]);
+
+  useEffect(() => {
+    let active = true;
+    let mountedEl: ZentraWidgetElement | null = null;
+    const allowedTabs = new Set<StudioTab>([
+      "overview",
+      "tools",
+      "playground",
+      "knowledge",
+      "audit",
+      "security",
+    ]);
+
+    const handleSend = (event: Event) => {
+      if (!mountedEl) return;
+      const custom = event as CustomEvent<{ message: string }>;
+      const userMsg: WidgetMessage = {
+        id: `studio_u_${Date.now()}`,
+        role: "user",
+        content: custom.detail.message,
+      };
+      mountedEl.messages = [...mountedEl.messages, userMsg];
+      mountedEl.loading = true;
+      window.setTimeout(() => {
+        if (!mountedEl) return;
+        const assistantMsg = buildStudioAssistantMessage(
+          custom.detail.message,
+          copilotSnapshotRef.current,
+        );
+        mountedEl.messages = [...mountedEl.messages, assistantMsg];
+        mountedEl.loading = false;
+      }, 220);
+    };
+
+    const handleNavigate = (event: Event) => {
+      const custom = event as CustomEvent<WidgetNavigationAction>;
+      const key = custom.detail.routeKey;
+      if (key.startsWith("tab:")) {
+        const nextTab = key.slice(4) as StudioTab;
+        if (allowedTabs.has(nextTab)) {
+          setTab(nextTab);
+        }
+        return;
+      }
+      if (key === "scope:all") {
+        setEnvScopeId("all");
+        return;
+      }
+      if (key.startsWith("scope:")) {
+        const nextEnvId = key.slice(6);
+        const valid =
+          copilotSnapshotRef.current.overview?.applications.some((a) =>
+            a.environments.some((e) => e.id === nextEnvId),
+          ) ?? false;
+        if (valid) {
+          setEnvScopeId(nextEnvId);
+          setSelectedEnvId(nextEnvId);
+        }
+      }
+    };
+
+    const handleReset = () => {
+      if (!mountedEl) return;
+      mountedEl.messages = [];
+      mountedEl.errorText = "";
+    };
+
+    const handleTheme = (event: Event) => {
+      const custom = event as CustomEvent<{ mode: WidgetThemeMode }>;
+      setThemeMode(custom.detail.mode);
+    };
+
+    void import("@zentra/widget").then(({ defineZentraWidget }) => {
+      if (!active) return;
+      defineZentraWidget();
+      const el = document.createElement("zentra-widget") as ZentraWidgetElement;
+      el.titleText = "ZENTRA Studio AI";
+      el.themeMode = themeMode;
+      el.style.setProperty("--zentra-accent", "#4f46e5");
+      el.style.setProperty("--zentra-accent-text", "#ffffff");
+      el.welcomeMessage =
+        "Ask about workspace metrics, pending or R2/R3 tools, denied audit alerts, RAG sources, or switch tabs and environment scope directly from chat.";
+      el.suggestedPrompts = [
+        "Summarize overview metrics and policy blocks",
+        "Which tools are pending review or R2/R3?",
+        "Show denied audit events and recent conversations",
+        "List indexed knowledge sources",
+      ];
+      el.quickCommands = [
+        { command: "/overview", label: "Summarize KPIs & Graphs", prompt: "Summarize overview metrics and policy blocks" },
+        { command: "/tools", label: "Review Pending & R2/R3 Tools", prompt: "Which tools are pending review or R2/R3?" },
+        { command: "/audit", label: "Inspect Audit & Denied Events", prompt: "Show denied audit events and recent conversations" },
+        { command: "/knowledge", label: "Inspect Indexed Knowledge", prompt: "List indexed knowledge sources" },
+        { command: "/security", label: "Check RBAC & Origin Security", prompt: "Check RBAC and origin security controls" },
+        { command: "/clear", label: "Start a fresh conversation", action: "reset" },
+      ];
+      el.addEventListener("zentra-send", handleSend);
+      el.addEventListener("zentra-navigate", handleNavigate);
+      el.addEventListener("zentra-reset", handleReset);
+      el.addEventListener("zentra-theme-change", handleTheme);
+      document.body.appendChild(el);
+      mountedEl = el;
+      widgetRef.current = el;
+    });
+
+    return () => {
+      active = false;
+      if (mountedEl) {
+        mountedEl.removeEventListener("zentra-send", handleSend);
+        mountedEl.removeEventListener("zentra-navigate", handleNavigate);
+        mountedEl.removeEventListener("zentra-reset", handleReset);
+        mountedEl.removeEventListener("zentra-theme-change", handleTheme);
+        mountedEl.remove();
+      }
+      widgetRef.current = null;
+    };
+  }, []);
 
   const loadWorkspaceWithToken = useCallback(
     async (token: string) => {
@@ -353,19 +505,131 @@ export default function StudioHomePage() {
     }
   };
 
-  const allEnvs = overview?.applications.flatMap((app) =>
-    app.environments.map((env) => ({ ...env, appName: app.name })),
-  ) ?? [];
+  const allEnvs = useMemo(
+    () =>
+      overview?.applications.flatMap((app) =>
+        app.environments.map((env) => ({ ...env, appName: app.name })),
+      ) ?? [],
+    [overview],
+  );
 
-  const filteredTools = tools.filter((t) => {
-    if (toolFilter === "approved" && !t.isApproved) return false;
-    if (toolFilter === "pending" && t.isApproved) return false;
-    if (toolQuery.trim()) {
-      const q = toolQuery.trim().toLowerCase();
-      return t.name.toLowerCase().includes(q) || t.description.toLowerCase().includes(q);
+  const selectedScopeObj = allEnvs.find((e) => e.id === envScopeId);
+  const scopeLabel = selectedScopeObj
+    ? `${selectedScopeObj.appName} — ${selectedScopeObj.name}`
+    : "All Apps & Environments";
+
+  const scopedData = useMemo(
+    () =>
+      filterStudioWorkspaceData({
+        overview,
+        tools,
+        sources,
+        auditLogs,
+        conversations,
+        envScopeId,
+        globalQuery: `${globalQuery} ${toolQuery}`.trim(),
+        timeRange,
+        toolApprovalFilter: toolFilter,
+        toolRiskFilter,
+        auditOutcomeFilter,
+      }),
+    [
+      overview,
+      tools,
+      sources,
+      auditLogs,
+      conversations,
+      envScopeId,
+      globalQuery,
+      toolQuery,
+      timeRange,
+      toolFilter,
+      toolRiskFilter,
+      auditOutcomeFilter,
+    ],
+  );
+
+  const overviewTools = useMemo(
+    () =>
+      filterStudioWorkspaceData({
+        overview,
+        tools,
+        sources,
+        auditLogs,
+        conversations,
+        envScopeId,
+        globalQuery,
+        timeRange,
+        toolApprovalFilter: "all",
+        toolRiskFilter,
+        auditOutcomeFilter,
+      }),
+    [overview, tools, sources, auditLogs, conversations, envScopeId, globalQuery, timeRange, toolRiskFilter, auditOutcomeFilter],
+  );
+
+  const filteredTools = scopedData.tools;
+  const filteredSources = overviewTools.sources;
+  const filteredAuditLogs = overviewTools.auditLogs;
+  const filteredConversations = overviewTools.conversations;
+  const filteredApps = overviewTools.applications;
+
+  const auditTimeline = useMemo(
+    () => buildAuditTimeline(filteredAuditLogs),
+    [filteredAuditLogs],
+  );
+  const riskBreakdown = useMemo(
+    () => buildRiskBreakdown(overviewTools.tools),
+    [overviewTools.tools],
+  );
+  const topActions = useMemo(
+    () => buildTopActions(filteredAuditLogs),
+    [filteredAuditLogs],
+  );
+
+  const deniedAuditCount = useMemo(
+    () => filteredAuditLogs.filter((ev) => ev.outcome !== "allowed").length,
+    [filteredAuditLogs],
+  );
+
+  const hasActiveFilters =
+    envScopeId !== "all" ||
+    globalQuery.trim().length > 0 ||
+    toolQuery.trim().length > 0 ||
+    timeRange !== "all" ||
+    toolFilter !== "all" ||
+    toolRiskFilter !== "all" ||
+    auditOutcomeFilter !== "all";
+
+  const resetAllFilters = () => {
+    setEnvScopeId("all");
+    setGlobalQuery("");
+    setToolQuery("");
+    setTimeRange("all");
+    setToolFilter("all");
+    setToolRiskFilter("all");
+    setAuditOutcomeFilter("all");
+  };
+
+  useEffect(() => {
+    copilotSnapshotRef.current = {
+      overview,
+      tools: overviewTools.tools,
+      sources: filteredSources,
+      auditLogs: filteredAuditLogs,
+      conversations: filteredConversations,
+      scopeLabel,
+      activeRole,
+    };
+  }, [overview, overviewTools.tools, filteredSources, filteredAuditLogs, filteredConversations, scopeLabel, activeRole]);
+
+  const openStudioCopilot = (prompt?: string) => {
+    const el = widgetRef.current;
+    if (!el) return;
+    el.open = true;
+    if (prompt) {
+      el.draft = prompt;
     }
-    return true;
-  });
+  };
 
   return (
     <div className="studio-shell">
@@ -455,6 +719,13 @@ export default function StudioHomePage() {
             </h1>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+            <button
+              type="button"
+              className="studio-btn-primary"
+              onClick={() => openStudioCopilot("Summarize overview metrics and policy blocks")}
+            >
+              Ask Studio AI (`Alt+Z`)
+            </button>
             <div className="studio-theme-switch" role="group" aria-label="Theme preference">
               {(["light", "dark", "system"] as const).map((mode) => (
                 <button
@@ -524,6 +795,76 @@ export default function StudioHomePage() {
           </div>
         </header>
 
+        <section
+          aria-label="System content switch and global filter"
+          className="studio-card"
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: "10px",
+            marginBottom: "16px",
+            padding: "12px 16px",
+          }}
+        >
+          <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap", flex: 1 }}>
+            <select
+              aria-label="System Content Scope"
+              value={envScopeId}
+              onChange={(e) => {
+                const next = e.target.value;
+                setEnvScopeId(next);
+                if (next !== "all") {
+                  setSelectedEnvId(next);
+                }
+              }}
+              style={{ ...inputStyle, minWidth: "210px", fontWeight: 500 }}
+            >
+              <option value="all">System Scope: All Apps &amp; Envs</option>
+              {allEnvs.map((env) => (
+                <option key={env.id} value={env.id}>
+                  Scope: {env.appName} — {env.name} ({env.kind})
+                </option>
+              ))}
+            </select>
+
+            <input
+              type="search"
+              aria-label="Global workspace search"
+              placeholder="Search apps, tools, audit actions, knowledge, users..."
+              value={globalQuery}
+              onChange={(e) => setGlobalQuery(e.target.value)}
+              style={{ ...inputStyle, flex: 1, minWidth: "220px" }}
+            />
+          </div>
+
+          <div style={{ display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap" }}>
+            <span style={{ fontSize: "11.5px", color: "var(--text-muted)", fontWeight: 600 }}>Window:</span>
+            {(["all", "24h", "7d", "30d"] as const).map((win) => (
+              <button
+                key={win}
+                type="button"
+                onClick={() => setTimeRange(win)}
+                className={timeRange === win ? "studio-btn-primary" : "studio-btn-ghost"}
+                style={{ padding: "5px 10px", fontSize: "11.5px" }}
+              >
+                {win === "all" ? "All Time" : win.toUpperCase()}
+              </button>
+            ))}
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={resetAllFilters}
+                className="studio-btn-ghost"
+                style={{ padding: "5px 10px", fontSize: "11.5px", borderColor: "var(--accent-border)", color: "var(--accent-ink)" }}
+              >
+                Clear All Filters
+              </button>
+            )}
+          </div>
+        </section>
+
         {showStatusBanner && (
           <div
             style={{
@@ -580,27 +921,54 @@ export default function StudioHomePage() {
           <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
             <section style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: "12px" }}>
               <div className="studio-card">
-                <div style={kpiLabel}>Connected Apps</div>
-                <div style={kpiValue}>{overview?.applicationsCount ?? 0}</div>
+                <div style={kpiLabel}>Scoped Apps</div>
+                <div style={kpiValue}>{filteredApps.length}</div>
               </div>
               <div className="studio-card">
                 <div style={kpiLabel}>Approved Tools</div>
-                <div style={{ ...kpiValue, color: "var(--ok-text)" }}>{overview?.approvedToolsCount ?? 0}</div>
+                <div style={{ ...kpiValue, color: "var(--ok-text)" }}>
+                  {overviewTools.tools.filter((t) => t.isApproved).length}
+                </div>
               </div>
               <div className="studio-card">
                 <div style={kpiLabel}>Pending Discovery</div>
-                <div style={{ ...kpiValue, color: "var(--warn-text)" }}>{overview?.pendingToolsCount ?? 0}</div>
+                <div style={{ ...kpiValue, color: "var(--warn-text)" }}>
+                  {overviewTools.tools.filter((t) => !t.isApproved).length}
+                </div>
               </div>
               <div className="studio-card">
-                <div style={kpiLabel}>Token Usage</div>
-                <div style={kpiValue}>
-                  {((overview?.usage.inputTokens ?? 0) + (overview?.usage.outputTokens ?? 0)).toLocaleString()}
+                <div style={kpiLabel}>Scoped Audit Alerts</div>
+                <div style={{ ...kpiValue, color: deniedAuditCount > 0 ? "var(--err-text)" : "var(--text-primary)" }}>
+                  {deniedAuditCount}
                 </div>
               </div>
             </section>
 
+            <StudioMetricsPanel
+              timeline={auditTimeline}
+              riskBreakdown={riskBreakdown}
+              topActions={topActions}
+              inputTokens={overview?.usage.inputTokens ?? 0}
+              outputTokens={overview?.usage.outputTokens ?? 0}
+              auditOutcomeFilter={auditOutcomeFilter}
+              toolRiskFilter={toolRiskFilter}
+              onSelectOutcomeFilter={setAuditOutcomeFilter}
+              onSelectRiskFilter={setToolRiskFilter}
+              onFilterByAction={(act) => {
+                setGlobalQuery(act);
+                setTab("audit");
+              }}
+              onJumpToTools={() => setTab("tools")}
+              onJumpToAudit={() => setTab("audit")}
+            />
+
             <section className="studio-card">
-              <h2 style={h2Style}>Registered Applications</h2>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap", marginBottom: "12px" }}>
+                <h2 style={{ ...h2Style, marginBottom: 0 }}>Registered Applications ({filteredApps.length})</h2>
+                <span style={{ fontSize: "12px", color: "var(--text-muted)" }}>
+                  Click any environment pill to switch full Studio scope
+                </span>
+              </div>
               <div className="studio-table-wrap">
                 <table className="studio-table">
                   <thead>
@@ -611,16 +979,34 @@ export default function StudioHomePage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {(overview?.applications ?? []).map((app) => (
+                    {filteredApps.map((app) => (
                       <tr key={app.id} style={trStyle}>
                         <td style={tdStyle}><strong>{app.name}</strong></td>
                         <td style={tdStyle}><code>{app.appKey}</code></td>
                         <td style={tdStyle}>
-                          {app.environments.map((env) => (
-                            <span key={env.id} style={pillStyle}>
-                              {env.name} ({env.kind})
-                            </span>
-                          ))}
+                          {app.environments.map((env) => {
+                            const active = envScopeId === env.id;
+                            return (
+                              <button
+                                key={env.id}
+                                type="button"
+                                onClick={() => {
+                                  const next = active ? "all" : env.id;
+                                  setEnvScopeId(next);
+                                  if (next !== "all") setSelectedEnvId(next);
+                                }}
+                                style={{
+                                  ...pillStyle,
+                                  cursor: "pointer",
+                                  background: active ? "var(--accent-soft)" : "var(--bg-elevated)",
+                                  borderColor: active ? "var(--accent-border)" : "var(--border-strong)",
+                                  color: active ? "var(--accent-ink)" : "var(--text-secondary)",
+                                }}
+                              >
+                                {env.name} ({env.kind})
+                              </button>
+                            );
+                          })}
                         </td>
                       </tr>
                     ))}
@@ -728,6 +1114,16 @@ export default function StudioHomePage() {
                       className={toolFilter === f ? "studio-btn-primary" : "studio-btn-ghost"}
                     >
                       {f.toUpperCase()}
+                    </button>
+                  ))}
+                  {(["all", "R0", "R1", "R2", "R3"] as const).map((risk) => (
+                    <button
+                      key={risk}
+                      type="button"
+                      onClick={() => setToolRiskFilter(risk)}
+                      className={toolRiskFilter === risk ? "studio-btn-primary" : "studio-btn-ghost"}
+                    >
+                      {risk === "all" ? "ALL RISK" : risk}
                     </button>
                   ))}
                 </div>
@@ -990,7 +1386,7 @@ export default function StudioHomePage() {
             </section>
 
             <section className="studio-card">
-              <h2 style={h2Style}>Indexed Knowledge Sources</h2>
+              <h2 style={h2Style}>Indexed Knowledge Sources ({filteredSources.length})</h2>
               <div className="studio-table-wrap">
                 <table className="studio-table">
                   <thead>
@@ -1002,7 +1398,7 @@ export default function StudioHomePage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {sources.map((s) => (
+                    {filteredSources.map((s) => (
                       <tr key={s.id} style={trStyle}>
                         <td style={tdStyle}><strong>{s.name}</strong></td>
                         <td style={tdStyle}><code>{s.kind}</code></td>
@@ -1020,7 +1416,21 @@ export default function StudioHomePage() {
         {tab === "audit" && (
           <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
             <section className="studio-card">
-              <h2 style={h2Style}>Audit Events</h2>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", flexWrap: "wrap", marginBottom: "12px" }}>
+                <h2 style={{ ...h2Style, marginBottom: 0 }}>Audit Events ({filteredAuditLogs.length})</h2>
+                <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+                  {(["all", "allowed", "denied", "error"] as const).map((outcome) => (
+                    <button
+                      key={outcome}
+                      type="button"
+                      onClick={() => setAuditOutcomeFilter(outcome)}
+                      className={auditOutcomeFilter === outcome ? "studio-btn-primary" : "studio-btn-ghost"}
+                    >
+                      {outcome.toUpperCase()}
+                    </button>
+                  ))}
+                </div>
+              </div>
               <div className="studio-table-wrap">
                 <table className="studio-table">
                   <thead>
@@ -1032,7 +1442,7 @@ export default function StudioHomePage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {auditLogs.map((ev) => (
+                    {filteredAuditLogs.map((ev) => (
                       <tr key={ev.id} style={trStyle}>
                         <td style={tdStyle}>{new Date(ev.createdAt).toLocaleString()}</td>
                         <td style={tdStyle}><code>{ev.actorType}:{ev.actorId}</code></td>
@@ -1057,7 +1467,7 @@ export default function StudioHomePage() {
             </section>
 
             <section className="studio-card">
-              <h2 style={h2Style}>Recent Conversations</h2>
+              <h2 style={h2Style}>Recent Conversations ({filteredConversations.length})</h2>
               <div className="studio-table-wrap">
                 <table className="studio-table">
                   <thead>
@@ -1068,7 +1478,7 @@ export default function StudioHomePage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {conversations.map((c) => (
+                    {filteredConversations.map((c) => (
                       <tr key={c.id} style={trStyle}>
                         <td style={tdStyle}><code>{c.id}</code></td>
                         <td style={tdStyle}>{c.hostUserId}</td>

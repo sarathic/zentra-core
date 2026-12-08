@@ -133,6 +133,7 @@ export class StudioService {
     return this.db
       .select({
         id: tools.id,
+        environmentId: tools.environmentId,
         name: tools.name,
         description: tools.description,
         target: tools.target,
@@ -202,6 +203,7 @@ export class StudioService {
     return this.db
       .select({
         id: knowledgeSources.id,
+        environmentId: knowledgeSources.environmentId,
         kind: knowledgeSources.kind,
         name: knowledgeSources.name,
         status: knowledgeSources.status,
@@ -229,6 +231,7 @@ export class StudioService {
     return this.db
       .select({
         id: conversations.id,
+        environmentId: conversations.environmentId,
         hostUserId: conversations.hostUserId,
         title: conversations.title,
         createdAt: conversations.createdAt,

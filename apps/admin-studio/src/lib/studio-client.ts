@@ -30,6 +30,7 @@ export type StudioOverview = z.infer<typeof StudioOverviewSchema>;
 
 export const StudioToolSchema = z.object({
   id: z.string(),
+  environmentId: z.string().nullable().optional(),
   name: z.string(),
   description: z.string(),
   target: z.string(),
@@ -41,6 +42,7 @@ export type StudioTool = z.infer<typeof StudioToolSchema>;
 
 export const StudioKnowledgeSourceSchema = z.object({
   id: z.string(),
+  environmentId: z.string().nullable().optional(),
   kind: z.string(),
   name: z.string(),
   status: z.string(),
@@ -50,6 +52,7 @@ export type StudioKnowledgeSource = z.infer<typeof StudioKnowledgeSourceSchema>;
 
 export const StudioConversationSchema = z.object({
   id: z.string(),
+  environmentId: z.string().nullable().optional(),
   hostUserId: z.string(),
   title: z.string().nullable(),
   createdAt: z.string(),
@@ -58,6 +61,7 @@ export type StudioConversation = z.infer<typeof StudioConversationSchema>;
 
 export const StudioAuditEventSchema = z.object({
   id: z.string(),
+  environmentId: z.string().nullable().optional(),
   actorType: z.string(),
   actorId: z.string(),
   action: z.string(),

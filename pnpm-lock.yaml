@@ -35,6 +35,9 @@ importers:
       '@zentra/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
+      '@zentra/widget':
+        specifier: workspace:*
+        version: link:../../packages/widget
       next:
         specifier: ^15.1.6
         version: 15.5.29(@playwright/test@1.65.2)(@types/node@22.20.7)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
