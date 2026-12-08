@@ -14,6 +14,7 @@ import {
   type ModelProviderAdapter,
   type ProviderToolDefinition,
 } from "./provider.js";
+import { detectPromptOrCodeInjection, sanitizeUntrustedText } from "./security.js";
 
 export interface PageContext {
   routePath?: string;
@@ -88,7 +89,7 @@ function buildSystemPrompt(
     "When the user asks where a feature is or asks to open a screen, call app.search_modules and/or app.open_route.",
   ];
   if (pageContext?.routePath) {
-    lines.push(`Current page route: ${pageContext.routePath}`);
+    lines.push(`Current page route: ${sanitizeUntrustedText(pageContext.routePath)}`);
   }
   if (knowledgeContext) {
     lines.push("", knowledgeContext);
@@ -111,13 +112,40 @@ export class ManifestOrchestrator {
     const maxTurns = Math.min(input.maxTurns ?? 4, 6);
     const model = input.model ?? "gpt-4o-mini";
 
+    const injectionCheck = detectPromptOrCodeInjection(input.userMessage);
+    if (injectionCheck.blocked) {
+      return {
+        reply:
+          "Request blocked by ZENTRA security policy: unsafe instruction override or injection payload detected. No tools or data changes were executed.",
+        citations: [],
+        navigationActions: [],
+        pendingConfirmations: [],
+        structuredResults: [],
+        reasoningSteps: [
+          {
+            label: `Verified identity (${input.context.hostUserId})`,
+            status: "info",
+          },
+          {
+            label: `security.guard → Blocked potential injection attempt (${injectionCheck.category ?? "unsafe_input"})`,
+            status: "denied",
+          },
+        ],
+        toolAudits: [],
+        usage: { inputTokens: 0, outputTokens: 0 },
+      };
+    }
+
+    const sanitizedUserMessage = sanitizeUntrustedText(input.userMessage);
     const messages: ModelMessage[] = [
       {
         role: "system",
         content: buildSystemPrompt(input.manifest, input.pageContext, input.knowledgeContext),
       },
-      ...(input.history ?? []).slice(-10).map((m) => ({ role: m.role, content: m.content })),
-      { role: "user", content: input.userMessage },
+      ...(input.history ?? [])
+        .slice(-10)
+        .map((m) => ({ role: m.role, content: sanitizeUntrustedText(m.content) })),
+      { role: "user", content: sanitizedUserMessage },
     ];
 
     const availableTools = [...BUILTIN_MANIFEST_TOOLS, ...(input.externalTools ?? [])];

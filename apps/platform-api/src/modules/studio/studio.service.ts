@@ -32,7 +32,22 @@ import { ChatService } from "../chat/chat.service.js";
 export const AddDomainSchema = z
   .object({
     environmentId: z.string().uuid(),
-    origin: z.string().url().max(300),
+    origin: z
+      .string()
+      .url()
+      .max(300)
+      .refine((val) => {
+        try {
+          const parsed = new URL(val);
+          return (
+            (parsed.protocol === "https:" || parsed.protocol === "http:") &&
+            !parsed.username &&
+            !parsed.password
+          );
+        } catch {
+          return false;
+        }
+      }, "Origin must be a clean http(s) URL without credentials"),
   })
   .strict();
 
@@ -247,7 +262,14 @@ export class StudioService {
       throw new NotFoundException("Environment not found for tenant");
     }
 
-    const normalizedOrigin = new URL(input.origin).origin;
+    const parsedOriginUrl = new URL(input.origin);
+    if (
+      (parsedOriginUrl.protocol !== "https:" && parsedOriginUrl.protocol !== "http:") ||
+      parsedOriginUrl.origin === "null"
+    ) {
+      throw new BadRequestException("Allowed domain origin must use http or https");
+    }
+    const normalizedOrigin = parsedOriginUrl.origin;
     const [created] = await this.db
       .insert(applicationDomains)
       .values({

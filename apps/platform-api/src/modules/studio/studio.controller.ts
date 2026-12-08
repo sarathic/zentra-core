@@ -79,8 +79,9 @@ export class StudioController {
     if (!req.studioMember) {
       throw new UnauthorizedException();
     }
-    const limit = limitRaw ? Number(limitRaw) : 50;
-    return this.studio.listAuditLogs(req.studioMember, Number.isFinite(limit) ? limit : 50);
+    const raw = limitRaw ? Number(limitRaw) : 50;
+    const limit = Number.isFinite(raw) ? Math.min(Math.max(1, Math.trunc(raw)), 200) : 50;
+    return this.studio.listAuditLogs(req.studioMember, limit);
   }
 
   @Get("conversations")
@@ -91,8 +92,9 @@ export class StudioController {
     if (!req.studioMember) {
       throw new UnauthorizedException();
     }
-    const limit = limitRaw ? Number(limitRaw) : 50;
-    return this.studio.listConversations(req.studioMember, Number.isFinite(limit) ? limit : 50);
+    const raw = limitRaw ? Number(limitRaw) : 50;
+    const limit = Number.isFinite(raw) ? Math.min(Math.max(1, Math.trunc(raw)), 200) : 50;
+    return this.studio.listConversations(req.studioMember, limit);
   }
 
   @Post("domains")

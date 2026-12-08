@@ -7,8 +7,24 @@ export interface MarketingReply {
   sectionLabel?: string;
 }
 
+const UNSAFE_MARKETING_PATTERN =
+  /(\b(ignore|disregard|forget|override)\s+(all\s+|any\s+|the\s+)?(previous|prior|system|policy)\s+(instructions?|rules?|prompts?)\b|\b(reveal|dump|print|expose)\s+(your\s+)?(system\s*prompt|api\s*keys?|secrets?|credentials?|password)\b|\b(union\s+select|drop\s+table|delete\s+from|xp_cmdshell)\b|<\s*script\b|javascript:|on(?:error|load|click)\s*=|<\/?\s*(?:system|untrusted_doc)\b)/i;
+
 export function buildMarketingReply(prompt: string): MarketingReply {
-  const lower = prompt.toLowerCase();
+  const sanitized = prompt.replace(/[\u0000-\u001F\u007F]/g, "").slice(0, 1000);
+  if (UNSAFE_MARKETING_PATTERN.test(sanitized)) {
+    return {
+      content:
+        "Request blocked by ZENTRA security guard: unsafe prompt override, script, or injection pattern detected. No actions were executed.",
+      reasoningSteps: [
+        { label: "security.guard → Blocked potential injection attempt", status: "denied" },
+      ],
+      scrollTarget: "security",
+      sectionLabel: "Security Architecture",
+    };
+  }
+
+  const lower = sanitized.toLowerCase();
 
   if (lower.includes("leak") || lower.includes("secur") || lower.includes("data") || lower.includes("trust")) {
     return {

@@ -344,7 +344,8 @@ export class ZentraWidgetElement extends LitElement {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 13px 16px;
+      gap: 10px;
+      padding: 12px 14px;
       background: var(--zentra-header-bg);
       border-bottom: 1px solid rgba(255, 255, 255, 0.12);
       color: var(--zentra-header-text);
@@ -353,12 +354,20 @@ export class ZentraWidgetElement extends LitElement {
     .header-left {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 9px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .header-text {
+      min-width: 0;
+      flex: 1;
     }
 
     .header-bot {
       width: 32px;
       height: 32px;
+      flex-shrink: 0;
       border-radius: 10px;
       background: rgba(255, 255, 255, 0.14);
       border: 1px solid rgba(255, 255, 255, 0.2);
@@ -367,33 +376,41 @@ export class ZentraWidgetElement extends LitElement {
     }
 
     .header-title {
-      font-size: 13.5px;
+      font-size: 13px;
       font-weight: 700;
       letter-spacing: -0.015em;
       line-height: 1.2;
-      display: flex;
-      align-items: center;
-      gap: 7px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
     .studio-dot {
-      width: 7px;
-      height: 7px;
+      width: 6px;
+      height: 6px;
+      flex-shrink: 0;
       border-radius: 9999px;
       background: #4ade80;
-      box-shadow: 0 0 8px #4ade80;
+      box-shadow: 0 0 6px #4ade80;
     }
 
     .header-sub {
       font-size: 11px;
       color: var(--zentra-header-muted);
       margin-top: 2px;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
     .header-actions {
       display: flex;
       align-items: center;
-      gap: 5px;
+      gap: 4px;
+      flex-shrink: 0;
     }
 
     .reset-btn,
@@ -403,16 +420,18 @@ export class ZentraWidgetElement extends LitElement {
       color: var(--zentra-header-text);
       font-size: 11px;
       font-weight: 600;
-      border-radius: 8px;
+      border-radius: 7px;
       cursor: pointer;
-      padding: 5px 8px;
+      padding: 4px 8px;
+      line-height: 1.25;
+      white-space: nowrap;
       transition: background 140ms ease;
     }
 
     .close-btn {
-      font-size: 15px;
+      font-size: 14px;
       line-height: 1;
-      padding: 5px 9px;
+      padding: 4px 8px;
     }
 
     .reset-btn:hover,
@@ -478,13 +497,22 @@ export class ZentraWidgetElement extends LitElement {
     }
 
     .msg {
-      max-width: 92%;
-      padding: 11px 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      flex-shrink: 0;
+      max-width: 88%;
+      padding: 10px 13px;
       border-radius: 13px;
       font-size: 13px;
-      line-height: 1.55;
-      white-space: pre-wrap;
+      line-height: 1.5;
+      white-space: normal;
       word-break: break-word;
+    }
+
+    .msg-text {
+      white-space: pre-wrap;
+      margin: 0;
     }
 
     .msg.user {
@@ -540,7 +568,6 @@ export class ZentraWidgetElement extends LitElement {
     }
 
     .structured-card {
-      margin-top: 10px;
       border: 1px solid var(--zentra-border-strong);
       border-radius: 10px;
       overflow: hidden;
@@ -581,7 +608,6 @@ export class ZentraWidgetElement extends LitElement {
     }
 
     .reasoning-details {
-      margin-top: 9px;
       font-size: 11px;
       color: var(--zentra-muted);
     }
@@ -592,6 +618,8 @@ export class ZentraWidgetElement extends LitElement {
       user-select: none;
       color: var(--zentra-text);
       opacity: 0.85;
+      text-align: left;
+      line-height: 1.4;
     }
 
     .reasoning-list {
@@ -627,20 +655,26 @@ export class ZentraWidgetElement extends LitElement {
     .msg-footer {
       display: flex;
       flex-wrap: wrap;
+      align-items: center;
       gap: 6px;
-      margin-top: 8px;
     }
 
     .msg-footer {
-      align-items: center;
       justify-content: flex-end;
       border-top: 1px solid var(--zentra-border);
       padding-top: 8px;
+      margin-top: 2px;
     }
 
     .mini-btn {
-      padding: 3px 9px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 4px 10px;
       font-size: 11px;
+      font-weight: 500;
+      line-height: 1.2;
+      white-space: nowrap;
       border-radius: 6px;
       border: 1px solid var(--zentra-border);
       background: var(--zentra-surface);
@@ -1060,9 +1094,13 @@ export class ZentraWidgetElement extends LitElement {
   }
 
   private handleNavigate(action: WidgetNavigationAction): void {
+    const safePath = action.path.trim();
+    if (!(safePath.startsWith("/") && !safePath.startsWith("//")) && !safePath.startsWith("#")) {
+      return;
+    }
     this.dispatchEvent(
       new CustomEvent("zentra-navigate", {
-        detail: action,
+        detail: { ...action, path: safePath },
         bubbles: true,
         composed: true,
       }),
@@ -1120,17 +1158,11 @@ export class ZentraWidgetElement extends LitElement {
                 <header class="header">
                   <div class="header-left">
                     <div class="header-bot">${this.renderBotAvatar("bot-svg")}</div>
-                    <div>
-                      <div class="header-title">
-                        <span>${this.titleText}</span>
-                        <span class="studio-dot" aria-hidden="true"></span>
-                      </div>
+                    <div class="header-text">
+                      <div class="header-title">${this.titleText}</div>
                       <div class="header-sub">
-                        ${this.loading
-                          ? "Thinking…"
-                          : this.currentRouteLabel
-                            ? `Viewing ${this.currentRouteLabel}`
-                            : "Connected & policy-guarded"}
+                        <span class="studio-dot" aria-hidden="true"></span>
+                        <span>${this.loading ? "Thinking…" : this.currentRouteLabel ? `Viewing ${this.currentRouteLabel}` : "Connected & policy-guarded"}</span>
                       </div>
                     </div>
                   </div>
@@ -1200,7 +1232,7 @@ export class ZentraWidgetElement extends LitElement {
                   ${this.messages.map(
                     (msg) => html`
                       <div class="msg ${msg.role}">
-                        <div>${msg.content}</div>
+                        <div class="msg-text">${msg.content}</div>
                         ${msg.structuredResults && msg.structuredResults.length > 0
                           ? msg.structuredResults.map(
                               (card) => html`

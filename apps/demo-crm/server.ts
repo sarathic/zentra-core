@@ -1,11 +1,44 @@
 import { createHmac } from "node:crypto";
 import express from "express";
-import { verifyConnectorSignature } from "@zentra/connector-contract";
+import { ConnectorExecuteRequestSchema, verifyConnectorSignature } from "@zentra/connector-contract";
 import { createCrmStore } from "./src/connector-handler.js";
 
 const app = express();
-app.use(express.json());
+app.disable("x-powered-by");
+app.use(express.json({ limit: "100kb" }));
+app.use((_req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
+  next();
+});
 const crmStore = createCrmStore();
+
+const ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const UNSAFE_HTML_RE = /(<\s*script\b|javascript:|on(?:error|load|click|mouseover)\s*=)/i;
+
+function isSafePlainObject(val: unknown): val is Record<string, unknown> {
+  if (!val || typeof val !== "object" || Array.isArray(val)) return false;
+  for (const key of Object.keys(val)) {
+    if (key === "__proto__" || key === "constructor" || key === "prototype") return false;
+  }
+  return true;
+}
+
+function parseSafeString(val: unknown, maxLen: number): string | null {
+  if (typeof val !== "string") return null;
+  const cleaned = val.replace(/[\u0000-\u001F\u007F]/g, "").trim();
+  if (!cleaned || cleaned.length > maxLen || UNSAFE_HTML_RE.test(cleaned)) return null;
+  return cleaned;
+}
+
+function parsePositiveNumber(val: unknown, min: number, max: number): number | null {
+  if (typeof val !== "number" || !Number.isFinite(val)) return null;
+  if (val < min || val > max) return null;
+  return val;
+}
 
 interface DemoPersona {
   hostUserId: string;
@@ -62,16 +95,18 @@ app.post("/api/customers", (req, res) => {
     res.status(403).json({ error: "Missing customer.write permission" });
     return;
   }
-  const body = req.body as { name?: string; phone?: string; billingCity?: string };
-  if (!body.name?.trim() || !body.phone?.trim() || !body.billingCity?.trim()) {
-    res.status(400).json({ error: "Name, phone, and billingCity are required" });
+  if (!isSafePlainObject(req.body)) {
+    res.status(400).json({ error: "Invalid request payload" });
     return;
   }
-  const created = crmStore.addCustomer({
-    name: body.name.trim(),
-    phone: body.phone.trim(),
-    billingCity: body.billingCity.trim(),
-  });
+  const name = parseSafeString(req.body.name, 120);
+  const phone = parseSafeString(req.body.phone, 40);
+  const billingCity = parseSafeString(req.body.billingCity, 80);
+  if (!name || !phone || !billingCity) {
+    res.status(400).json({ error: "Valid name, phone, and billingCity are required" });
+    return;
+  }
+  const created = crmStore.addCustomer({ name, phone, billingCity });
   res.status(201).json({ customer: created });
 });
 
@@ -81,12 +116,23 @@ app.patch("/api/customers/:id", (req, res) => {
     res.status(403).json({ error: "Missing customer.write permission" });
     return;
   }
-  const body = req.body as { phone?: string; billingCity?: string; tier?: "Enterprise" | "Growth" };
-  if (!body.phone?.trim() && !body.billingCity?.trim() && !body.tier) {
-    res.status(400).json({ error: "At least one field (phone, billingCity, tier) is required" });
+  if (!ID_RE.test(req.params.id) || !isSafePlainObject(req.body)) {
+    res.status(400).json({ error: "Invalid customer ID or payload" });
     return;
   }
-  const updated = crmStore.updateCustomer(req.params.id, body, persona.hostUserId);
+  const phone = req.body.phone === undefined ? undefined : parseSafeString(req.body.phone, 40);
+  const billingCity = req.body.billingCity === undefined ? undefined : parseSafeString(req.body.billingCity, 80);
+  const tier =
+    req.body.tier === undefined
+      ? undefined
+      : req.body.tier === "Enterprise" || req.body.tier === "Growth"
+        ? req.body.tier
+        : null;
+  if (phone === null || billingCity === null || tier === null || (!phone && !billingCity && !tier)) {
+    res.status(400).json({ error: "Valid field update (phone, billingCity, tier) is required" });
+    return;
+  }
+  const updated = crmStore.updateCustomer(req.params.id, { phone, billingCity, tier }, persona.hostUserId);
   if (!updated) {
     res.status(404).json({ error: "Customer not found" });
     return;
@@ -146,15 +192,21 @@ app.post("/api/deals", (req, res) => {
     res.status(403).json({ error: "Missing customer.write permission" });
     return;
   }
-  const body = req.body as { customerId?: string; title?: string; amountUsd?: number };
-  if (!body.customerId || !body.title?.trim() || typeof body.amountUsd !== "number") {
-    res.status(400).json({ error: "customerId, title, and amountUsd are required" });
+  if (!isSafePlainObject(req.body)) {
+    res.status(400).json({ error: "Invalid request payload" });
+    return;
+  }
+  const customerId = typeof req.body.customerId === "string" && ID_RE.test(req.body.customerId) ? req.body.customerId : null;
+  const title = parseSafeString(req.body.title, 160);
+  const amountUsd = parsePositiveNumber(req.body.amountUsd, 1, 100_000_000);
+  if (!customerId || !title || amountUsd === null) {
+    res.status(400).json({ error: "Valid customerId, title, and positive amountUsd are required" });
     return;
   }
   const created = crmStore.addDeal({
-    customerId: body.customerId,
-    title: body.title.trim(),
-    amountUsd: body.amountUsd,
+    customerId,
+    title,
+    amountUsd,
     owner: persona.hostUserId,
   });
   res.status(201).json({ deal: created });
@@ -164,6 +216,10 @@ app.post("/api/deals/:id/advance", (req, res) => {
   const persona = resolvePersona(req);
   if (!persona.permissions.includes("customer.write")) {
     res.status(403).json({ error: "Missing customer.write permission" });
+    return;
+  }
+  if (!ID_RE.test(req.params.id)) {
+    res.status(400).json({ error: "Invalid deal ID" });
     return;
   }
   const updated = crmStore.advanceDealStage(req.params.id, persona.hostUserId);
@@ -180,8 +236,24 @@ app.patch("/api/deals/:id", (req, res) => {
     res.status(403).json({ error: "Missing customer.write permission" });
     return;
   }
-  const body = req.body as { stage?: "qualifying" | "proposal" | "negotiation" | "closed_won"; amountUsd?: number; title?: string };
-  const updated = crmStore.updateDeal(req.params.id, body, persona.hostUserId);
+  if (!ID_RE.test(req.params.id) || !isSafePlainObject(req.body)) {
+    res.status(400).json({ error: "Invalid deal ID or payload" });
+    return;
+  }
+  const allowedStages = new Set(["qualifying", "proposal", "negotiation", "closed_won"]);
+  const stage =
+    req.body.stage === undefined
+      ? undefined
+      : typeof req.body.stage === "string" && allowedStages.has(req.body.stage)
+        ? (req.body.stage as "qualifying" | "proposal" | "negotiation" | "closed_won")
+        : null;
+  const title = req.body.title === undefined ? undefined : parseSafeString(req.body.title, 160);
+  const amountUsd = req.body.amountUsd === undefined ? undefined : parsePositiveNumber(req.body.amountUsd, 1, 100_000_000);
+  if (stage === null || title === null || amountUsd === null) {
+    res.status(400).json({ error: "Invalid deal update fields" });
+    return;
+  }
+  const updated = crmStore.updateDeal(req.params.id, { stage, title, amountUsd }, persona.hostUserId);
   if (!updated) {
     res.status(404).json({ error: "Deal not found" });
     return;
@@ -200,19 +272,27 @@ app.get("/api/tickets", (req, res) => {
 
 app.post("/api/tickets", (req, res) => {
   const persona = resolvePersona(req);
-  const body = req.body as { customerId?: string; subject?: string; priority?: "low" | "medium" | "high" };
-  if (!body.customerId || !body.subject?.trim()) {
-    res.status(400).json({ error: "customerId and subject are required" });
+  if (!persona.permissions.includes("customer.read")) {
+    res.status(403).json({ error: "Missing permission to log support tickets" });
     return;
   }
-  const created = crmStore.addTicket(
-    {
-      customerId: body.customerId,
-      subject: body.subject.trim(),
-      priority: body.priority ?? "medium",
-    },
-    persona.hostUserId,
-  );
+  if (!isSafePlainObject(req.body)) {
+    res.status(400).json({ error: "Invalid request payload" });
+    return;
+  }
+  const customerId = typeof req.body.customerId === "string" && ID_RE.test(req.body.customerId) ? req.body.customerId : null;
+  const subject = parseSafeString(req.body.subject, 200);
+  const priority =
+    req.body.priority === undefined
+      ? "medium"
+      : req.body.priority === "low" || req.body.priority === "medium" || req.body.priority === "high"
+        ? req.body.priority
+        : null;
+  if (!customerId || !subject || !priority) {
+    res.status(400).json({ error: "Valid customerId, subject, and priority are required" });
+    return;
+  }
+  const created = crmStore.addTicket({ customerId, subject, priority }, persona.hostUserId);
   res.status(201).json({ ticket: created });
 });
 
@@ -220,6 +300,10 @@ app.post("/api/tickets/:id/resolve", (req, res) => {
   const persona = resolvePersona(req);
   if (!persona.permissions.includes("customer.write")) {
     res.status(403).json({ error: "Missing customer.write permission" });
+    return;
+  }
+  if (!ID_RE.test(req.params.id)) {
+    res.status(400).json({ error: "Invalid ticket ID" });
     return;
   }
   const updated = crmStore.resolveTicket(req.params.id, persona.hostUserId);
@@ -236,8 +320,27 @@ app.patch("/api/tickets/:id", (req, res) => {
     res.status(403).json({ error: "Missing customer.write permission" });
     return;
   }
-  const body = req.body as { status?: "open" | "escalated" | "resolved"; priority?: "low" | "medium" | "high" };
-  const updated = crmStore.updateTicket(req.params.id, body, persona.hostUserId);
+  if (!ID_RE.test(req.params.id) || !isSafePlainObject(req.body)) {
+    res.status(400).json({ error: "Invalid ticket ID or payload" });
+    return;
+  }
+  const status =
+    req.body.status === undefined
+      ? undefined
+      : req.body.status === "open" || req.body.status === "escalated" || req.body.status === "resolved"
+        ? req.body.status
+        : null;
+  const priority =
+    req.body.priority === undefined
+      ? undefined
+      : req.body.priority === "low" || req.body.priority === "medium" || req.body.priority === "high"
+        ? req.body.priority
+        : null;
+  if (status === null || priority === null) {
+    res.status(400).json({ error: "Invalid ticket status or priority" });
+    return;
+  }
+  const updated = crmStore.updateTicket(req.params.id, { status, priority }, persona.hostUserId);
   if (!updated) {
     res.status(404).json({ error: "Ticket not found" });
     return;
@@ -257,11 +360,21 @@ app.post("/api/mock/reset", (req, res) => {
   res.json({ reset: true });
 });
 
-app.get("/api/activity", (_req, res) => {
+app.get("/api/activity", (req, res) => {
+  const persona = resolvePersona(req);
+  if (!persona.permissions.includes("customer.read")) {
+    res.status(403).json({ error: "Missing customer.read permission" });
+    return;
+  }
   res.json({ activity: crmStore.listActivity() });
 });
 
-app.get("/api/billing-policy", (_req, res) => {
+app.get("/api/billing-policy", (req, res) => {
+  const persona = resolvePersona(req);
+  if (!persona.permissions.includes("invoice.read")) {
+    res.status(403).json({ error: "Missing invoice.read permission" });
+    return;
+  }
   res.json({ policy: crmStore.getBillingPolicy() });
 });
 
@@ -271,8 +384,29 @@ app.patch("/api/billing-policy", (req, res) => {
     res.status(403).json({ error: "Missing billing.admin permission" });
     return;
   }
-  const body = req.body as { overdueAlertDays?: number; autoReminders?: boolean; financeEmail?: string };
-  const updated = crmStore.updateBillingPolicy(body, persona.hostUserId);
+  if (!isSafePlainObject(req.body)) {
+    res.status(400).json({ error: "Invalid request payload" });
+    return;
+  }
+  const overdueAlertDays =
+    req.body.overdueAlertDays === undefined ? undefined : parsePositiveNumber(req.body.overdueAlertDays, 1, 90);
+  const autoReminders =
+    req.body.autoReminders === undefined
+      ? undefined
+      : typeof req.body.autoReminders === "boolean"
+        ? req.body.autoReminders
+        : null;
+  const financeEmail =
+    req.body.financeEmail === undefined
+      ? undefined
+      : typeof req.body.financeEmail === "string" && EMAIL_RE.test(req.body.financeEmail.trim()) && req.body.financeEmail.length <= 160
+        ? req.body.financeEmail.trim()
+        : null;
+  if (overdueAlertDays === null || autoReminders === null || financeEmail === null) {
+    res.status(400).json({ error: "Invalid billing policy parameters" });
+    return;
+  }
+  const updated = crmStore.updateBillingPolicy({ overdueAlertDays, autoReminders, financeEmail }, persona.hostUserId);
   res.json({ policy: updated });
 });
 
@@ -294,8 +428,13 @@ app.post("/api/zentra-connector/execute", (req, res) => {
     res.status(401).json({ ok: false, error: { code: "UNAUTHORIZED", message: "Invalid signature" } });
     return;
   }
+  const parsed = ConnectorExecuteRequestSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ ok: false, error: { code: "BAD_REQUEST", message: "Invalid connector payload" } });
+    return;
+  }
 
-  const result = crmStore.execute(req.body);
+  const result = crmStore.execute(parsed.data);
   res.status(result.ok ? 200 : 403).json(result);
 });
 

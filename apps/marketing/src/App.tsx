@@ -130,8 +130,12 @@ export function App() {
       }, 280);
     };
 
+    const allowedSections = new Set(["architecture", "security", "integration", "demos"]);
     const onNavigate = (event: Event) => {
       const custom = event as CustomEvent<WidgetNavigationAction>;
+      if (!allowedSections.has(custom.detail.routeKey)) {
+        return;
+      }
       const target = document.getElementById(custom.detail.routeKey);
       target?.scrollIntoView({ behavior: "smooth" });
     };
