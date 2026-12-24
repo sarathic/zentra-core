@@ -1,7 +1,9 @@
 import { createHmac } from "node:crypto";
+import path from "node:path";
 import express from "express";
 import { ConnectorExecuteRequestSchema, verifyConnectorSignature } from "@zentra/connector-contract";
 import { createHrmsStore } from "./src/connector-handler.js";
+import { resolveHostServerPort, resolveStaticDir } from "./src/host-server-config.js";
 
 const app = express();
 app.disable("x-powered-by");
@@ -341,7 +343,20 @@ app.post("/api/zentra-connector/execute", (req, res) => {
   res.status(result.ok ? 200 : 403).json(result);
 });
 
-const port = Number(process.env.HRMS_SERVER_PORT ?? 5176);
+const staticDir = resolveStaticDir(process.env, "HRMS_STATIC_DIR");
+if (staticDir) {
+  const resolvedStaticDir = path.resolve(staticDir);
+  app.use(express.static(resolvedStaticDir));
+  app.get("*", (req, res, next) => {
+    if (req.path.startsWith("/api")) {
+      next();
+      return;
+    }
+    res.sendFile(path.join(resolvedStaticDir, "index.html"));
+  });
+}
+
+const port = resolveHostServerPort(process.env, 5176, "HRMS_SERVER_PORT");
 app.listen(port, "0.0.0.0", () => {
   console.log(`Acme HRMS host server listening on http://0.0.0.0:${port}`);
 });

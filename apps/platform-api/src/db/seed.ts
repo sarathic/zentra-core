@@ -13,6 +13,7 @@ import {
   DEMO_TENANT_ID,
 } from "@zentra/test-fixtures";
 import { createDatabaseClient } from "./client.js";
+import { resolveDemoConnectorUrl } from "./demo-connector-url.js";
 import {
   applicationEnvironments,
   applications,
@@ -44,14 +45,20 @@ async function seed(): Promise<void> {
         appId: DEMO_CRM_APP_ID,
         envId: DEMO_CRM_ENV_ID,
         publicKey: DEMO_CRM_PUBLIC_KEY,
-        connectorUrl: "http://localhost:5174",
+        connectorUrl: resolveDemoConnectorUrl(
+          process.env.ZENTRA_CRM_CONNECTOR_URL,
+          "http://localhost:5174",
+        ),
         manifest: DEMO_CRM_MANIFEST,
       },
       {
         appId: DEMO_HRMS_APP_ID,
         envId: DEMO_HRMS_ENV_ID,
         publicKey: DEMO_HRMS_PUBLIC_KEY,
-        connectorUrl: "http://localhost:5176",
+        connectorUrl: resolveDemoConnectorUrl(
+          process.env.ZENTRA_HRMS_CONNECTOR_URL,
+          "http://localhost:5176",
+        ),
         manifest: DEMO_HRMS_MANIFEST,
       },
     ];
@@ -120,6 +127,13 @@ async function seed(): Promise<void> {
           ),
         )
         .limit(1);
+
+      if (existingConnector) {
+        await db
+          .update(connectors)
+          .set({ baseUrl: item.connectorUrl })
+          .where(eq(connectors.id, existingConnector.id));
+      }
 
       const connector =
         existingConnector ??

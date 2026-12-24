@@ -1,0 +1,125 @@
+# Free Render blueprint for the ZENTRA demo stack.
+# Secrets are entered in the Render dashboard and are never stored in git.
+
+services:
+  - type: web
+    name: zentra-core-api
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: corepack enable && corepack prepare pnpm@9.15.4 --activate && pnpm install --frozen-lockfile && pnpm --filter @zentra/platform-api... build
+    startCommand: node apps/platform-api/dist/main.js
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: ZENTRA_DEMO_MODE
+        value: "true"
+      - key: DATABASE_URL
+        sync: false
+      - key: ZENTRA_SESSION_SECRET
+        sync: false
+      - key: ZENTRA_HOST_ASSERTION_SECRET
+        sync: false
+      - key: ZENTRA_CONNECTOR_SECRET
+        sync: false
+      - key: ZENTRA_STUDIO_SECRET
+        sync: false
+      - key: ZENTRA_ALLOWED_ORIGINS
+        value: https://zentra-core-studio.onrender.com,https://zentra-core-marketing.onrender.com,https://zentra-core-crm.onrender.com,https://zentra-core-hrms.onrender.com
+      - key: ZENTRA_CRM_CONNECTOR_URL
+        value: https://zentra-core-crm.onrender.com
+      - key: ZENTRA_HRMS_CONNECTOR_URL
+        value: https://zentra-core-hrms.onrender.com
+
+  - type: web
+    name: zentra-core-studio
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: corepack enable && corepack prepare pnpm@9.15.4 --activate && pnpm install --frozen-lockfile && pnpm --filter @zentra/admin-studio... build
+    startCommand: pnpm --filter @zentra/admin-studio start
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: NEXT_PUBLIC_ZENTRA_API_URL
+        value: https://zentra-core-api.onrender.com
+      - key: NEXT_PUBLIC_ZENTRA_MARKETING_URL
+        value: https://zentra-core-marketing.onrender.com
+      - key: NEXT_PUBLIC_ZENTRA_CRM_URL
+        value: https://zentra-core-crm.onrender.com
+      - key: NEXT_PUBLIC_ZENTRA_HRMS_URL
+        value: https://zentra-core-hrms.onrender.com
+
+  - type: web
+    name: zentra-core-marketing
+    runtime: static
+    buildCommand: corepack enable && corepack prepare pnpm@9.15.4 --activate && pnpm install --frozen-lockfile && pnpm --filter @zentra/marketing... build
+    staticPublishPath: apps/marketing/dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: VITE_ZENTRA_STUDIO_URL
+        value: https://zentra-core-studio.onrender.com
+      - key: VITE_ZENTRA_CRM_URL
+        value: https://zentra-core-crm.onrender.com
+      - key: VITE_ZENTRA_HRMS_URL
+        value: https://zentra-core-hrms.onrender.com
+
+  - type: web
+    name: zentra-core-crm
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: corepack enable && corepack prepare pnpm@9.15.4 --activate && pnpm install --frozen-lockfile && pnpm --filter @zentra/demo-crm... build
+    startCommand: pnpm --filter @zentra/demo-crm start
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: CRM_STATIC_DIR
+        value: apps/demo-crm/dist
+      - key: VITE_ZENTRA_API_URL
+        value: https://zentra-core-api.onrender.com
+      - key: VITE_ZENTRA_MARKETING_URL
+        value: https://zentra-core-marketing.onrender.com
+      - key: VITE_ZENTRA_STUDIO_URL
+        value: https://zentra-core-studio.onrender.com
+      - key: ZENTRA_HOST_ASSERTION_SECRET
+        sync: false
+      - key: ZENTRA_CONNECTOR_SECRET
+        sync: false
+
+  - type: web
+    name: zentra-core-hrms
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: corepack enable && corepack prepare pnpm@9.15.4 --activate && pnpm install --frozen-lockfile && pnpm --filter @zentra/demo-hrms... build
+    startCommand: pnpm --filter @zentra/demo-hrms start
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: HRMS_STATIC_DIR
+        value: apps/demo-hrms/dist
+      - key: VITE_ZENTRA_API_URL
+        value: https://zentra-core-api.onrender.com
+      - key: VITE_ZENTRA_MARKETING_URL
+        value: https://zentra-core-marketing.onrender.com
+      - key: VITE_ZENTRA_STUDIO_URL
+        value: https://zentra-core-studio.onrender.com
+      - key: ZENTRA_HOST_ASSERTION_SECRET
+        sync: false
+      - key: ZENTRA_CONNECTOR_SECRET
+        sync: false

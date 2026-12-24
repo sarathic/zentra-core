@@ -7,6 +7,7 @@ import { DATABASE_TOKEN } from "../../db/database.module.js";
 import { type ZentraDatabase } from "../../db/client.js";
 import { tenants } from "../../db/schema.js";
 import { signStudioMemberToken } from "../auth/token.util.js";
+import { isStudioDevSessionAllowed } from "./studio-dev-session.js";
 
 const DevSessionRequestSchema = z
   .object({
@@ -22,7 +23,7 @@ export class StudioDevAuthController {
   async createDevSession(
     @Body(new ZodValidationPipe(DevSessionRequestSchema)) body: z.infer<typeof DevSessionRequestSchema>,
   ): Promise<{ token: string; tenantId: string; role: string }> {
-    if (process.env.NODE_ENV === "production") {
+    if (!isStudioDevSessionAllowed()) {
       throw new ForbiddenException("Dev session endpoint is disabled in production");
     }
 

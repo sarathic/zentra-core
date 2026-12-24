@@ -1,7 +1,9 @@
 import { createHmac } from "node:crypto";
+import path from "node:path";
 import express from "express";
 import { ConnectorExecuteRequestSchema, verifyConnectorSignature } from "@zentra/connector-contract";
 import { createCrmStore } from "./src/connector-handler.js";
+import { resolveHostServerPort, resolveStaticDir } from "./src/host-server-config.js";
 
 const app = express();
 app.disable("x-powered-by");
@@ -725,7 +727,20 @@ app.post("/api/zentra-connector/execute", (req, res) => {
   res.status(result.ok ? 200 : 403).json(result);
 });
 
-const port = Number(process.env.CRM_SERVER_PORT ?? 5174);
+const staticDir = resolveStaticDir(process.env, "CRM_STATIC_DIR");
+if (staticDir) {
+  const resolvedStaticDir = path.resolve(staticDir);
+  app.use(express.static(resolvedStaticDir));
+  app.get("*", (req, res, next) => {
+    if (req.path.startsWith("/api")) {
+      next();
+      return;
+    }
+    res.sendFile(path.join(resolvedStaticDir, "index.html"));
+  });
+}
+
+const port = resolveHostServerPort(process.env, 5174, "CRM_SERVER_PORT");
 app.listen(port, "0.0.0.0", () => {
   console.log(`Acme CRM host server listening on http://0.0.0.0:${port}`);
 });
