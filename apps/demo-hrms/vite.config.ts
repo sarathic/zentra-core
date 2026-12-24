@@ -1,12 +1,15 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import tailwindcss from "@tailwindcss/vite";
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [tailwindcss(), react()],
   server: {
+    host: true,
     port: 5175,
+    allowedHosts: [".trycloudflare.com"],
     proxy: {
-      "/api": "http://localhost:5176",
+      "/api": "http://127.0.0.1:5176",
     },
   },
 });

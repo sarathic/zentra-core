@@ -1,27 +1,44 @@
 @import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap");
+@import "tailwindcss";
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+@theme inline {
+  --color-canvas: var(--bg-canvas);
+  --color-surface: var(--bg-card);
+  --color-elevated: var(--bg-elevated);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-border-subtle: var(--border-subtle);
+  --font-sans: var(--font-sans), "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: var(--font-mono), "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --animate-fade-up: studio-fade-up 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  --animate-scale-in: studio-scale-in 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  --animate-bar-grow: studio-bar-grow 520ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
 
 :root,
 [data-theme="light"] {
   color-scheme: light;
   --font-sans: "Inter";
   --font-mono: "JetBrains Mono";
-  --bg-canvas: #f8fafc;
-  --bg-glow: rgba(79, 70, 229, 0.06);
+  --bg-canvas: #fdfcfd;
+  --bg-glow: rgba(216, 19, 99, 0.06);
   --bg-sidebar: #ffffff;
   --bg-card: #ffffff;
-  --bg-elevated: #f1f5f9;
-  --bg-code: #0f172a;
-  --text-code: #e2e8f0;
-  --border-subtle: #e2e8f0;
-  --border-strong: #cbd5e1;
-  --text-primary: #0f172a;
-  --text-secondary: #475569;
-  --text-muted: #64748b;
-  --accent: #4f46e5;
-  --accent-hover: #4338ca;
-  --accent-soft: #eef2ff;
-  --accent-border: #c7d2fe;
-  --accent-ink: #4338ca;
+  --bg-elevated: #f6f1f5;
+  --bg-code: #0f0c14;
+  --text-code: #f1e8ef;
+  --border-subtle: #eadfe7;
+  --border-strong: #d8c6d3;
+  --text-primary: #110d14;
+  --text-secondary: #4a3f4e;
+  --text-muted: #6b5e6d;
+  --accent: #d81363;
+  --accent-hover: #be0f56;
+  --accent-soft: #fdf2f8;
+  --accent-border: #fbcfe8;
+  --accent-ink: #be185d;
   --ok-bg: #dcfce7;
   --ok-text: #166534;
   --ok-border: #bbf7d0;
@@ -31,28 +48,28 @@
   --err-bg: #fef2f2;
   --err-text: #991b1b;
   --err-border: #fecaca;
-  --card-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px -14px rgba(15, 23, 42, 0.08);
+  --card-shadow: 0 1px 2px rgba(17, 13, 20, 0.04), 0 8px 24px -14px rgba(17, 13, 20, 0.08);
 }
 
 [data-theme="dark"] {
   color-scheme: dark;
-  --bg-canvas: #090b10;
-  --bg-glow: rgba(99, 102, 241, 0.11);
-  --bg-sidebar: #0d1017;
-  --bg-card: #121620;
-  --bg-elevated: #181e2c;
-  --bg-code: #07090e;
-  --text-code: #e2e8f0;
+  --bg-canvas: #09090f;
+  --bg-glow: rgba(236, 22, 110, 0.14);
+  --bg-sidebar: #0d0c14;
+  --bg-card: #12111b;
+  --bg-elevated: #191826;
+  --bg-code: #07060b;
+  --text-code: #f1e8ef;
   --border-subtle: rgba(255, 255, 255, 0.08);
   --border-strong: rgba(255, 255, 255, 0.16);
   --text-primary: #f8fafc;
-  --text-secondary: #cbd5e1;
-  --text-muted: #94a3b8;
-  --accent: #6366f1;
-  --accent-hover: #818cf8;
-  --accent-soft: rgba(99, 102, 241, 0.14);
-  --accent-border: rgba(99, 102, 241, 0.35);
-  --accent-ink: #c7d2fe;
+  --text-secondary: #d1d5db;
+  --text-muted: #9ca3af;
+  --accent: #ec166e;
+  --accent-hover: #ff2e85;
+  --accent-soft: rgba(236, 22, 110, 0.14);
+  --accent-border: rgba(236, 22, 110, 0.36);
+  --accent-ink: #f9a8d4;
   --ok-bg: rgba(16, 185, 129, 0.16);
   --ok-text: #6ee7b7;
   --ok-border: rgba(16, 185, 129, 0.35);
@@ -62,38 +79,59 @@
   --err-bg: rgba(239, 68, 68, 0.16);
   --err-text: #fecaca;
   --err-border: rgba(239, 68, 68, 0.35);
-  --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 18px 36px -22px rgba(0, 0, 0, 0.75);
+  --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 18px 36px -22px rgba(0, 0, 0, 0.8);
 }
 
-* {
-  box-sizing: border-box;
-}
+@layer base {
+  * {
+    box-sizing: border-box;
+  }
 
-body {
-  margin: 0;
-  min-height: 100vh;
-  font-family: var(--font-sans), "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  background-color: var(--bg-canvas);
-  background-image: radial-gradient(ellipse 85% 45% at 50% -10%, var(--bg-glow), transparent 68%);
-  color: var(--text-primary);
-  -webkit-font-smoothing: antialiased;
-}
+  body {
+    margin: 0;
+    min-height: 100vh;
+    font-family: var(--font-sans), "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background-color: var(--bg-canvas);
+    background-image: radial-gradient(ellipse 85% 45% at 50% -10%, var(--bg-glow), transparent 68%);
+    color: var(--text-primary);
+    -webkit-font-smoothing: antialiased;
+  }
 
-code,
-pre {
-  font-family: var(--font-mono), "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
-}
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-size: revert;
+    font-weight: revert;
+    margin: revert;
+  }
 
-input,
-select,
-textarea,
-button {
-  font-family: inherit;
-}
+  ul {
+    list-style: disc;
+    padding-left: 1.25rem;
+  }
 
-option {
-  background: var(--bg-card);
-  color: var(--text-primary);
+  ol {
+    list-style: decimal;
+    padding-left: 1.25rem;
+  }
+
+  code,
+  pre {
+    font-family: var(--font-mono), "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  }
+
+  input,
+  select,
+  textarea,
+  button {
+    font-family: inherit;
+  }
+
+  option {
+    background: var(--bg-card);
+    color: var(--text-primary);
+  }
 }
 
 @keyframes studioPulse {
@@ -106,6 +144,50 @@ option {
   }
 }
 
+@keyframes studio-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes studio-scale-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes studio-bar-grow {
+  from {
+    transform: scaleX(0);
+    transform-origin: left;
+  }
+  to {
+    transform: scaleX(1);
+    transform-origin: left;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@layer components {
 .studio-shell {
   min-height: 100vh;
   display: grid;
@@ -190,6 +272,12 @@ option {
   border-radius: 14px;
   padding: 20px;
   box-shadow: var(--card-shadow);
+  @apply transition-all duration-200;
+}
+
+.studio-card-interactive:hover {
+  border-color: var(--accent-border);
+  transform: translateY(-2px);
 }
 
 .studio-table-wrap {
@@ -267,6 +355,71 @@ option {
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.12);
 }
 
+.studio-settings {
+  position: relative;
+}
+
+.studio-settings-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.studio-settings-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 50;
+  width: 248px;
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--card-shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.studio-settings-label {
+  margin-bottom: 8px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.studio-settings-panel .studio-theme-switch {
+  width: 100%;
+}
+
+.studio-settings-panel .studio-theme-btn {
+  flex: 1;
+}
+
+.studio-settings-links {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.studio-settings-links a {
+  display: block;
+  padding: 8px 10px;
+  border-radius: 8px;
+  color: var(--text-primary);
+  text-decoration: none;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.studio-settings-links a:hover {
+  background: var(--bg-elevated);
+}
+
 .studio-btn-primary {
   padding: 8px 15px;
   border-radius: 9px;
@@ -276,11 +429,12 @@ option {
   font-weight: 600;
   font-size: 13px;
   cursor: pointer;
-  transition: background 140ms ease;
+  @apply transition-all duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40;
 }
 
 .studio-btn-primary:hover:not(:disabled) {
   background: var(--accent-hover);
+  box-shadow: 0 6px 16px -6px rgba(216, 19, 99, 0.45);
 }
 
 .studio-btn-primary:disabled {
@@ -297,9 +451,11 @@ option {
   font-size: 12.5px;
   font-weight: 500;
   cursor: pointer;
-  transition: background 140ms ease, border-color 140ms ease;
+  @apply transition-all duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/35;
 }
 
 .studio-btn-ghost:hover:not(:disabled) {
   background: var(--bg-elevated);
+  border-color: var(--accent-border);
+}
 }

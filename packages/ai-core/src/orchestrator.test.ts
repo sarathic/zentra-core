@@ -331,4 +331,137 @@ describe("ManifestOrchestrator", () => {
     expect(hrmsRes.reply).toContain("Maya Patel");
     expect(hrmsRes.structuredResults[0]?.title).toContain("employee.search_directory");
   });
+
+  it("routes customer.account_brief, crm.analytics_summary, and ticket.escalate via HeuristicManifestAdapter", async () => {
+    const orchestrator = new ManifestOrchestrator(new HeuristicManifestAdapter());
+
+    const briefRes = await orchestrator.run({
+      manifest,
+      context: salesUserContext,
+      userMessage: "Give me an account brief for Acme",
+      externalTools: [
+        {
+          name: "customer.account_brief",
+          description: "Get 360 account brief",
+          parameters: { type: "object" },
+        },
+      ],
+      onExecuteExternalTool: async (_toolName, args) => ({
+        status: "executed",
+        data: {
+          accountBrief: {
+            customer: { id: "cust_acme", name: String(args.query), tier: "Enterprise", billingCity: "Austin" },
+            health: "at_risk",
+            overdueTotalUsd: 5150,
+            openPipelineUsd: 48000,
+            escalatedTickets: 1,
+            notesCount: 2,
+          },
+        },
+      }),
+    });
+
+    expect(briefRes.reply).toContain("Account Brief");
+    expect(briefRes.reply).toContain("AT_RISK");
+
+    const analyticsRes = await orchestrator.run({
+      manifest,
+      context: salesUserContext,
+      userMessage: "Show CRM executive summary",
+      externalTools: [
+        {
+          name: "crm.analytics_summary",
+          description: "Executive CRM analytics",
+          parameters: { type: "object" },
+        },
+      ],
+      onExecuteExternalTool: async () => ({
+        status: "executed",
+        data: {
+          analytics: {
+            totalCustomers: 10,
+            overdueTotalUsd: 25950,
+            openPipelineUsd: 195500,
+            closedWonUsd: 48200,
+            escalatedTickets: 2,
+            atRiskAccounts: [{ customerName: "Acme Corp", overdueTotalUsd: 5150, escalatedTickets: 1 }],
+          },
+        },
+      }),
+    });
+
+    expect(analyticsRes.reply).toContain("CRM Executive Summary");
+    expect(analyticsRes.reply).toContain("Acme Corp");
+
+    const escalateRes = await orchestrator.run({
+      manifest,
+      context: salesUserContext,
+      userMessage: "Escalate ticket TCK-92 due to SLA breach",
+      externalTools: [
+        {
+          name: "ticket.escalate",
+          description: "Escalate ticket",
+          parameters: { type: "object" },
+        },
+      ],
+      onExecuteExternalTool: async (toolName, args) => ({
+        status: "confirmation_required",
+        confirmationId: "99999999-9999-4999-8999-999999999999",
+        preview: { toolName, riskLevel: "R2", args },
+      }),
+    });
+
+    expect(escalateRes.pendingConfirmations[0]?.toolName).toBe("ticket.escalate");
+    expect(escalateRes.pendingConfirmations[0]?.args).toEqual(
+      expect.objectContaining({ ticketId: "TCK-92" }),
+    );
+
+    const forecastRes = await orchestrator.run({
+      manifest,
+      context: salesUserContext,
+      userMessage: "Show CRM revenue forecast",
+      externalTools: [
+        {
+          name: "crm.revenue_forecast",
+          description: "Compute weighted revenue forecast",
+          parameters: { type: "object" },
+        },
+      ],
+      onExecuteExternalTool: async () => ({
+        status: "executed",
+        data: {
+          forecast: {
+            openPipelineUsd: 196500,
+            weightedPipelineUsd: 119000,
+            closedWonUsd: 48200,
+            byStage: [{ stage: "negotiation", dealCount: 2, unweightedUsd: 110000, weightedUsd: 82500 }],
+          },
+        },
+      }),
+    });
+
+    expect(forecastRes.reply).toContain("Weighted Pipeline Forecast");
+    expect(forecastRes.reply).toContain("$119,000");
+
+    const convertRes = await orchestrator.run({
+      manifest,
+      context: salesUserContext,
+      userMessage: "Convert quote QUO-401 to invoice",
+      externalTools: [
+        {
+          name: "quote.convert_to_invoice",
+          description: "Convert quote to invoice",
+          parameters: { type: "object" },
+        },
+      ],
+      onExecuteExternalTool: async (toolName, args) => ({
+        status: "confirmation_required",
+        confirmationId: "88888888-8888-4888-8888-888888888888",
+        preview: { toolName, riskLevel: "R2", args },
+      }),
+    });
+
+    expect(convertRes.pendingConfirmations[0]?.toolName).toBe("quote.convert_to_invoice");
+    expect(convertRes.pendingConfirmations[0]?.args).toEqual({ quoteId: "QUO-401" });
+  });
 });

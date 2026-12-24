@@ -19,7 +19,7 @@
         appKey: "acme-crm",
         environment: "development",
         publicKey: "pk_dev_acme_crm_demo",
-        apiBaseUrl: "http://localhost:4000",
+        apiBaseUrl: `http://${window.location.hostname}:4100`,
         getHostAssertion: async () => {
           const res = await fetch("/api/zentra-assertion", { method: "POST" });
           const data = await res.json();

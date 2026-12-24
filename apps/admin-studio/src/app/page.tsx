@@ -8,7 +8,9 @@ import type {
   WidgetThemeMode,
   ZentraWidgetElement,
 } from "@zentra/widget";
+import { SettingsMenu } from "../components/SettingsMenu";
 import { StudioMetricsPanel } from "../components/StudioMetricsPanel";
+import { ZentraLogo } from "../components/ZentraLogo";
 import {
   buildAuditTimeline,
   buildRiskBreakdown,
@@ -76,6 +78,10 @@ const SAMPLE_OPENAPI_SPEC = JSON.stringify(
 
 export default function StudioHomePage() {
   const [tab, setTab] = useState<StudioTab>("overview");
+  const [lanHost, setLanHost] = useState("localhost");
+  const marketingUrl = process.env.NEXT_PUBLIC_ZENTRA_MARKETING_URL ?? `http://${lanHost}:3200`;
+  const crmUrl = process.env.NEXT_PUBLIC_ZENTRA_CRM_URL ?? `http://${lanHost}:5183`;
+  const hrmsUrl = process.env.NEXT_PUBLIC_ZENTRA_HRMS_URL ?? `http://${lanHost}:5175`;
   const [apiUrl, setApiUrl] = useState(
     process.env.NEXT_PUBLIC_ZENTRA_API_URL ?? "http://localhost:4100",
   );
@@ -136,6 +142,19 @@ export default function StudioHomePage() {
   });
 
   useEffect(() => {
+    const host = window.location.hostname;
+    setLanHost(host);
+    const isPrivateHost =
+      host === "localhost" ||
+      host === "127.0.0.1" ||
+      /^192\.168\.\d{1,3}\.\d{1,3}$/.test(host) ||
+      /^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host) ||
+      /^172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}$/.test(host);
+    if (!process.env.NEXT_PUBLIC_ZENTRA_API_URL && isPrivateHost && host !== "localhost") {
+      setApiUrl(`http://${host}:4100`);
+      setDomainOrigin(`http://${host}:5183`);
+      setNewAppConnectorUrl(`http://${host}:5190`);
+    }
     try {
       const saved = window.localStorage.getItem("zentra:studio:theme");
       if (saved === "light" || saved === "dark" || saved === "system") {
@@ -246,7 +265,7 @@ export default function StudioHomePage() {
       const el = document.createElement("zentra-widget") as ZentraWidgetElement;
       el.titleText = "ZENTRA Studio AI";
       el.themeMode = themeMode;
-      el.style.setProperty("--zentra-accent", "#4f46e5");
+      el.style.setProperty("--zentra-accent", "#ec166e");
       el.style.setProperty("--zentra-accent-text", "#ffffff");
       el.welcomeMessage =
         "Ask about workspace metrics, pending or R2/R3 tools, denied audit alerts, RAG sources, or switch tabs and environment scope directly from chat.";
@@ -258,10 +277,10 @@ export default function StudioHomePage() {
       ];
       el.quickCommands = [
         { command: "/overview", label: "Summarize KPIs & Graphs", prompt: "Summarize overview metrics and policy blocks" },
-        { command: "/tools", label: "Review Pending & R2/R3 Tools", prompt: "Which tools are pending review or R2/R3?" },
+        { command: "/tools", label: "Review Pending & Sensitive Tools", prompt: "Which tools are pending review or R2/R3?" },
         { command: "/audit", label: "Inspect Audit & Denied Events", prompt: "Show denied audit events and recent conversations" },
         { command: "/knowledge", label: "Inspect Indexed Knowledge", prompt: "List indexed knowledge sources" },
-        { command: "/security", label: "Check RBAC & Origin Security", prompt: "Check RBAC and origin security controls" },
+        { command: "/security", label: "Check Access & Domain Security", prompt: "Check RBAC and origin security controls" },
         { command: "/clear", label: "Start a fresh conversation", action: "reset" },
       ];
       el.addEventListener("zentra-send", handleSend);
@@ -634,10 +653,7 @@ export default function StudioHomePage() {
   return (
     <div className="studio-shell">
       <div className="studio-mobile-bar">
-        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-          <div style={{ width: "26px", height: "26px", borderRadius: "7px", background: "var(--accent)", color: "#ffffff", display: "grid", placeItems: "center", fontWeight: 800, fontSize: "13px" }}>Z</div>
-          <span style={{ fontSize: "14px", fontWeight: 600 }}>ZENTRA Studio</span>
-        </div>
+        <ZentraLogo compact subtitle="Studio" />
         <button
           type="button"
           className="studio-btn-ghost"
@@ -648,12 +664,8 @@ export default function StudioHomePage() {
       </div>
 
       <aside className={`studio-sidebar ${mobileNavOpen ? "open" : ""}`}>
-        <div style={{ display: "flex", alignItems: "center", gap: "10px", padding: "4px 6px 14px", borderBottom: "1px solid var(--border-subtle)" }}>
-          <div style={{ width: "30px", height: "30px", borderRadius: "9px", background: "var(--accent)", color: "#ffffff", display: "grid", placeItems: "center", fontWeight: 800, fontSize: "15px" }}>Z</div>
-          <div>
-            <div style={{ fontSize: "14px", fontWeight: 600, color: "var(--text-primary)", letterSpacing: "-0.02em" }}>ZENTRA Studio</div>
-            <div style={{ fontSize: "11px", color: "var(--text-muted)" }}>AI Control Plane</div>
-          </div>
+        <div style={{ padding: "4px 6px 14px", borderBottom: "1px solid var(--border-subtle)" }}>
+          <ZentraLogo subtitle="Studio · AI Control Plane" />
         </div>
 
         <nav style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
@@ -687,13 +699,13 @@ export default function StudioHomePage() {
           </div>
           <div style={{ fontWeight: 600, color: "var(--text-primary)", marginTop: "4px", fontSize: "13px", fontFamily: "var(--font-mono), monospace" }}>{activeRole.toUpperCase()}</div>
           <div style={{ marginTop: "10px", paddingTop: "10px", borderTop: "1px solid var(--border-subtle)", display: "flex", flexDirection: "column", gap: "6px" }}>
-            <a href="http://localhost:3200" target="_blank" rel="noreferrer" style={{ color: "var(--accent-ink)", textDecoration: "none", fontSize: "12px", fontWeight: 500 }}>
+            <a href={marketingUrl} target="_blank" rel="noreferrer" style={{ color: "var(--accent-ink)", textDecoration: "none", fontSize: "12px", fontWeight: 500 }}>
               ↗ ZENTRA Product Site
             </a>
-            <a href="http://localhost:5183" target="_blank" rel="noreferrer" style={{ color: "var(--text-secondary)", textDecoration: "none", fontSize: "12px" }}>
+            <a href={crmUrl} target="_blank" rel="noreferrer" style={{ color: "var(--text-secondary)", textDecoration: "none", fontSize: "12px" }}>
               ↗ Acme CRM Workspace
             </a>
-            <a href="http://localhost:5175" target="_blank" rel="noreferrer" style={{ color: "var(--text-secondary)", textDecoration: "none", fontSize: "12px" }}>
+            <a href={hrmsUrl} target="_blank" rel="noreferrer" style={{ color: "var(--text-secondary)", textDecoration: "none", fontSize: "12px" }}>
               ↗ Acme HRMS Workspace
             </a>
           </div>
@@ -724,20 +736,14 @@ export default function StudioHomePage() {
               className="studio-btn-primary"
               onClick={() => openStudioCopilot("Summarize overview metrics and policy blocks")}
             >
-              Ask Studio AI (`Alt+Z`)
+              Ask Studio AI
             </button>
-            <div className="studio-theme-switch" role="group" aria-label="Theme preference">
-              {(["light", "dark", "system"] as const).map((mode) => (
-                <button
-                  key={mode}
-                  type="button"
-                  onClick={() => setThemeMode(mode)}
-                  className={`studio-theme-btn ${themeMode === mode ? "active" : ""}`}
-                >
-                  {mode[0]!.toUpperCase() + mode.slice(1)}
-                </button>
-              ))}
-            </div>
+            <SettingsMenu
+              themeMode={themeMode}
+              onThemeMode={setThemeMode}
+              privacyHref={`${marketingUrl}/privacy`}
+              termsHref={`${marketingUrl}/terms`}
+            />
             {overview && (
               <span style={{ ...pillStyle, borderColor: "var(--accent-border)", color: "var(--accent-ink)", background: "var(--accent-soft)" }}>
                 Tenant {overview.tenantId.slice(0, 8)}
@@ -918,26 +924,29 @@ export default function StudioHomePage() {
         )}
 
         {tab === "overview" && (
-          <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-            <section style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: "12px" }}>
-              <div className="studio-card">
+          <div key="overview" className="animate-fade-up flex flex-col gap-4">
+            <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="studio-card studio-card-interactive animate-fade-up">
                 <div style={kpiLabel}>Scoped Apps</div>
                 <div style={kpiValue}>{filteredApps.length}</div>
               </div>
-              <div className="studio-card">
+              <div className="studio-card studio-card-interactive animate-fade-up [animation-delay:40ms]">
                 <div style={kpiLabel}>Approved Tools</div>
                 <div style={{ ...kpiValue, color: "var(--ok-text)" }}>
                   {overviewTools.tools.filter((t) => t.isApproved).length}
                 </div>
               </div>
-              <div className="studio-card">
+              <div className="studio-card studio-card-interactive animate-fade-up [animation-delay:80ms]">
                 <div style={kpiLabel}>Pending Discovery</div>
                 <div style={{ ...kpiValue, color: "var(--warn-text)" }}>
                   {overviewTools.tools.filter((t) => !t.isApproved).length}
                 </div>
               </div>
-              <div className="studio-card">
-                <div style={kpiLabel}>Scoped Audit Alerts</div>
+              <div className="studio-card studio-card-interactive animate-fade-up [animation-delay:120ms]">
+                <div style={kpiLabel} className="flex items-center gap-1.5">
+                  <span className={`inline-block size-2 rounded-full ${deniedAuditCount > 0 ? "bg-rose-500 animate-pulse" : "bg-emerald-500"}`} aria-hidden="true" />
+                  Scoped Audit Alerts
+                </div>
                 <div style={{ ...kpiValue, color: deniedAuditCount > 0 ? "var(--err-text)" : "var(--text-primary)" }}>
                   {deniedAuditCount}
                 </div>
@@ -1049,7 +1058,7 @@ export default function StudioHomePage() {
                     type="url"
                     value={newAppConnectorUrl}
                     onChange={(e) => setNewAppConnectorUrl(e.target.value)}
-                    placeholder="http://localhost:5190"
+                    placeholder={`http://${lanHost}:5190`}
                     style={inputStyle}
                   />
                 </label>
@@ -1094,7 +1103,7 @@ export default function StudioHomePage() {
         )}
 
         {tab === "tools" && (
-          <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+          <div key="tools" className="animate-fade-up flex flex-col gap-4">
             <section className="studio-card">
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", flexWrap: "wrap", marginBottom: "12px" }}>
                 <h2 style={{ ...h2Style, marginBottom: 0 }}>Tools &amp; Discovery Approval Queue ({filteredTools.length})</h2>
@@ -1201,7 +1210,7 @@ export default function StudioHomePage() {
         )}
 
         {tab === "playground" && (
-          <div className="studio-split">
+          <div key="playground" className="studio-split animate-fade-up">
             <section className="studio-card">
               <h2 style={h2Style}>Policy &amp; Connector AI Playground</h2>
               <p style={{ fontSize: "13px", color: "var(--text-secondary)", marginTop: 0 }}>
@@ -1344,7 +1353,7 @@ export default function StudioHomePage() {
         )}
 
         {tab === "knowledge" && (
-          <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+          <div key="knowledge" className="animate-fade-up flex flex-col gap-4">
             <section className="studio-card">
               <h2 style={h2Style}>Ingest Knowledge Document</h2>
               <form onSubmit={(e) => void handleIngestDoc(e)} style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
@@ -1414,7 +1423,7 @@ export default function StudioHomePage() {
         )}
 
         {tab === "audit" && (
-          <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+          <div key="audit" className="animate-fade-up flex flex-col gap-4">
             <section className="studio-card">
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", flexWrap: "wrap", marginBottom: "12px" }}>
                 <h2 style={{ ...h2Style, marginBottom: 0 }}>Audit Events ({filteredAuditLogs.length})</h2>
@@ -1493,7 +1502,7 @@ export default function StudioHomePage() {
         )}
 
         {tab === "security" && (
-          <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+          <div key="security" className="animate-fade-up flex flex-col gap-4">
             <section className="studio-card">
               <h2 style={h2Style}>Environment Domain Allowlist</h2>
               <form onSubmit={(e) => void handleAddDomain(e)} style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
@@ -1528,6 +1537,50 @@ export default function StudioHomePage() {
             </section>
           </div>
         )}
+
+        <footer
+          style={{
+            marginTop: "36px",
+            paddingTop: "18px",
+            borderTop: "1px solid var(--border-subtle)",
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: "12px",
+            fontSize: "12px",
+            color: "var(--text-muted)",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+            <strong style={{ color: "var(--text-primary)", fontWeight: 600 }}>ZENTRA Studio</strong>
+            <span>·</span>
+            <span>Control Plane · Swizzle Innovations</span>
+            <span>·</span>
+            <span>Verified Identity &amp; Approval Controls</span>
+          </div>
+          <div style={{ display: "flex", gap: "14px", flexWrap: "wrap" }}>
+            <a href={`${marketingUrl}#about`} target="_blank" rel="noreferrer" style={{ color: "var(--accent-ink)", textDecoration: "none" }}>
+              About
+            </a>
+            <a href={`${marketingUrl}/privacy`} target="_blank" rel="noreferrer" style={{ color: "var(--accent-ink)", textDecoration: "none" }}>
+              Privacy
+            </a>
+            <a href={`${marketingUrl}/terms`} target="_blank" rel="noreferrer" style={{ color: "var(--accent-ink)", textDecoration: "none" }}>
+              Terms
+            </a>
+            <a href={`${marketingUrl}#contact`} target="_blank" rel="noreferrer" style={{ color: "var(--accent-ink)", textDecoration: "none" }}>
+              Contact
+            </a>
+            <button
+              type="button"
+              onClick={() => setTab("security")}
+              style={{ border: "none", background: "transparent", padding: 0, color: "var(--text-secondary)", fontSize: "12px", cursor: "pointer" }}
+            >
+              Security &amp; Domains
+            </button>
+          </div>
+        </footer>
       </main>
     </div>
   );

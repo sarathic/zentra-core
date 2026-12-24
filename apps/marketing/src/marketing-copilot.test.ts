@@ -35,4 +35,21 @@ describe("marketing copilot helper", () => {
     expect(reply.content).toContain("$79/mo");
     expect(reply.reasoningSteps.length).toBe(3);
   });
+
+  it("answers About Us, Privacy, and Contact queries for Swizzle Innovations", () => {
+    const about = buildMarketingReply("Tell me about Swizzle Innovations");
+    expect(about.scrollTarget).toBe("about");
+    expect(about.content).toContain("Swizzle Innovations");
+
+    const privacy = buildMarketingReply("What is your privacy policy and data retention?");
+    expect(privacy.pagePath).toBe("/privacy");
+    expect(privacy.content).toContain("HS256");
+
+    const terms = buildMarketingReply("Where are the terms of use?");
+    expect(terms.pagePath).toBe("/terms");
+    expect(terms.pagePath).not.toBe(privacy.pagePath);
+
+    const contact = buildMarketingReply("How do I contact your office address?");
+    expect(contact.scrollTarget).toBe("contact");
+  });
 });

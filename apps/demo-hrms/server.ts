@@ -342,6 +342,6 @@ app.post("/api/zentra-connector/execute", (req, res) => {
 });
 
 const port = Number(process.env.HRMS_SERVER_PORT ?? 5176);
-app.listen(port, () => {
-  console.log(`Acme HRMS host server listening on http://localhost:${port}`);
+app.listen(port, "0.0.0.0", () => {
+  console.log(`Acme HRMS host server listening on http://0.0.0.0:${port}`);
 });

@@ -4,7 +4,9 @@ export interface MarketingReply {
   content: string;
   reasoningSteps: WidgetReasoningStep[];
   scrollTarget?: string;
+  pagePath?: "/" | "/privacy" | "/terms";
   sectionLabel?: string;
+  structuredResults?: WidgetMessage["structuredResults"];
 }
 
 const UNSAFE_MARKETING_PATTERN =
@@ -26,6 +28,61 @@ export function buildMarketingReply(prompt: string): MarketingReply {
 
   const lower = sanitized.toLowerCase();
 
+  if (
+    lower.includes("terms of use") ||
+    lower.includes("terms of service") ||
+    lower.includes("acceptable use")
+  ) {
+    return {
+      content:
+        "The Terms of Use cover the widget, SDK, Studio, and reference apps. They are a separate page from the Privacy Policy. Hosts must issue assertions only for authenticated users, and prompts may not be used to bypass confirmation or tenant boundaries.",
+      reasoningSteps: [
+        { label: "terms.scope → Widget, SDK, API, and Studio", status: "info" },
+        { label: "terms.boundary → Policy denial is expected behavior", status: "allowed" },
+      ],
+      pagePath: "/terms",
+      sectionLabel: "Terms of Use",
+    };
+  }
+
+  if (lower.includes("privacy") || lower.includes("gdpr") || lower.includes("retention") || lower.includes("compliance")) {
+    return {
+      content:
+        "The Privacy Policy is its own page. ZENTRA accepts identity only from a verified HS256 host assertion, filters retrieval by tenant and permission, redacts secrets before logs, and retains audit events for 7 days, 90 days, or 7 years depending on plan.",
+      reasoningSteps: [
+        { label: "privacy.boundary → Host remains identity & data authority", status: "allowed" },
+        { label: "privacy.redaction → Secrets & tokens masked before logging", status: "allowed" },
+      ],
+      pagePath: "/privacy",
+      sectionLabel: "Privacy Policy",
+    };
+  }
+
+  if (lower.includes("about") || lower.includes("swizzle") || lower.includes("company")) {
+    return {
+      content:
+        "ZENTRA is built by Swizzle Innovations as a Universal Application Intelligence Platform. Our focus is embedding trustworthy, permission-enforced AI copilots into existing enterprise software without exposing credentials or relying on unconstrained browser agents.",
+      reasoningSteps: [
+        { label: "company.identity → Swizzle Innovations", status: "info" },
+        { label: "product.mission → One Intelligence. Every Application.", status: "allowed" },
+      ],
+      scrollTarget: "about",
+      sectionLabel: "About Swizzle Innovations",
+    };
+  }
+
+  if (lower.includes("contact") || lower.includes("address") || lower.includes("office") || lower.includes("support") || lower.includes("email")) {
+    return {
+      content:
+        "You can reach the Swizzle Innovations / ZENTRA team through the Contact & Address section below or submit an architecture & sandbox onboarding request directly on the page.",
+      reasoningSteps: [
+        { label: "contact.channels → Architecture, Sales & Privacy inquiries", status: "info" },
+      ],
+      scrollTarget: "contact",
+      sectionLabel: "Contact & Office Details",
+    };
+  }
+
   if (lower.includes("leak") || lower.includes("secur") || lower.includes("data") || lower.includes("trust")) {
     return {
       content:
@@ -40,13 +97,14 @@ export function buildMarketingReply(prompt: string): MarketingReply {
     };
   }
 
-  if (lower.includes("integrat") || lower.includes("sdk") || lower.includes("install") || lower.includes("embed")) {
+  if (lower.includes("integrat") || lower.includes("sdk") || lower.includes("install") || lower.includes("embed") || lower.includes("mode")) {
     return {
       content:
-        "Integration takes 3 steps: (1) Register your app in ZENTRA Studio to receive a publicKey, (2) Issue a short-lived HS256 host assertion on your backend, and (3) Mount Zentra.init({...}).mountWidget() inside React, Next.js, or plain HTML.",
+        "Integration takes 3 steps: (1) Register your app in ZENTRA Studio to receive a publicKey, (2) Issue a short-lived HS256 host assertion on your backend, and (3) Mount Zentra.init({...}).mountWidget() inside React, Next.js, or plain HTML. ZENTRA supports Full SDK, REST/OpenAPI Connectors, and Assisted Discovery modes.",
       reasoningSteps: [
         { label: "sdk.package → @zentra/sdk + Shadow DOM @zentra/widget", status: "allowed" },
         { label: "theme.support → Light (default), Dark, and System modes", status: "allowed" },
+        { label: "modes → SDK, OpenAPI/REST Connector, Assisted Discovery", status: "info" },
       ],
       scrollTarget: "integration",
       sectionLabel: "3-Step SDK Integration",
@@ -76,13 +134,14 @@ export function buildMarketingReply(prompt: string): MarketingReply {
   }
 
   if (lower.includes("demo") || lower.includes("crm") || lower.includes("hrms") || lower.includes("studio")) {
+    const host = typeof window !== "undefined" ? window.location.hostname : "localhost";
     return {
       content:
-        "Explore the live local ZENTRA ecosystem: Admin Studio (:3100) for tool governance & AI Playground, Acme CRM (:5183) for invoices/deals/tickets, and Acme HRMS (:5175) for attendance, leave approvals, and expenses.",
+        "Explore the live ZENTRA ecosystem: Admin Studio (:3100) for tool governance & Playground, Acme CRM (:5183) for invoices/deals/tickets, and Acme HRMS (:5175) for attendance, leave approvals, and expenses.",
       reasoningSteps: [
-        { label: "demo.studio → http://localhost:3100", status: "info" },
-        { label: "demo.crm → http://localhost:5183", status: "info" },
-        { label: "demo.hrms → http://localhost:5175", status: "info" },
+        { label: `demo.studio → http://${host}:3100`, status: "info" },
+        { label: `demo.crm → http://${host}:5183`, status: "info" },
+        { label: `demo.hrms → http://${host}:5175`, status: "info" },
       ],
       scrollTarget: "demos",
       sectionLabel: "Live Workspaces",
@@ -103,13 +162,14 @@ export function buildMarketingReply(prompt: string): MarketingReply {
 
 export function createAssistantMessage(prompt: string): WidgetMessage {
   const reply = buildMarketingReply(prompt);
+  const path = reply.pagePath ?? (reply.scrollTarget ? `#${reply.scrollTarget}` : undefined);
   return {
     id: `mkt_${Date.now()}`,
     role: "assistant",
     content: reply.content,
     reasoningSteps: reply.reasoningSteps,
-    navigationActions: reply.scrollTarget
-      ? [{ routeKey: reply.scrollTarget, path: `#${reply.scrollTarget}`, label: reply.sectionLabel ?? "Section" }]
+    navigationActions: path
+      ? [{ routeKey: reply.scrollTarget ?? path, path, label: reply.sectionLabel ?? "Section" }]
       : [],
   };
 }

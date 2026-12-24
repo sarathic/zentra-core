@@ -63,7 +63,7 @@ export function StudioMetricsPanel({
       }}
     >
       {/* 1. Audit Timeline SVG Bar Chart */}
-      <div className="studio-card" style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+      <div className="studio-card studio-card-interactive animate-fade-up" style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "8px", flexWrap: "wrap" }}>
           <div>
             <h2 style={{ margin: 0, fontSize: "15px", fontWeight: 600, color: "var(--text-primary)" }}>
@@ -210,7 +210,7 @@ export function StudioMetricsPanel({
       </div>
 
       {/* 2. Tool Risk Distribution & Governance Chart */}
-      <div className="studio-card" style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+      <div className="studio-card studio-card-interactive animate-fade-up [animation-delay:60ms]" style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "8px", flexWrap: "wrap" }}>
           <div>
             <h2 style={{ margin: 0, fontSize: "15px", fontWeight: 600, color: "var(--text-primary)" }}>
@@ -242,6 +242,7 @@ export function StudioMetricsPanel({
               <button
                 key={item.riskLevel}
                 type="button"
+                className="transition-all duration-150 hover:-translate-y-0.5 hover:border-[var(--accent-border)]"
                 onClick={() => {
                   onSelectRiskFilter(isSelected ? "all" : item.riskLevel);
                   onJumpToTools();
@@ -275,6 +276,7 @@ export function StudioMetricsPanel({
                 >
                   {item.approved > 0 && (
                     <div
+                      className="animate-bar-grow"
                       style={{
                         width: `${approvedPct}%`,
                         background: "var(--ok-text)",
@@ -284,6 +286,7 @@ export function StudioMetricsPanel({
                   )}
                   {item.pending > 0 && (
                     <div
+                      className="animate-bar-grow"
                       style={{
                         width: `${pendingPct}%`,
                         background: "var(--warn-text)",
@@ -299,7 +302,7 @@ export function StudioMetricsPanel({
       </div>
 
       {/* 3. Token Telemetry & Top Actions */}
-      <div className="studio-card" style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+      <div className="studio-card studio-card-interactive animate-fade-up [animation-delay:120ms]" style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
         <div>
           <h2 style={{ margin: 0, fontSize: "15px", fontWeight: 600, color: "var(--text-primary)" }}>
             Token Telemetry &amp; Top Actions
@@ -320,8 +323,8 @@ export function StudioMetricsPanel({
               display: "flex",
             }}
           >
-            <div style={{ width: `${inputShare}%`, background: "var(--accent)" }} />
-            <div style={{ width: `${100 - inputShare}%`, background: "var(--ok-text)" }} />
+            <div className="animate-bar-grow" style={{ width: `${inputShare}%`, background: "var(--accent)" }} />
+            <div className="animate-bar-grow" style={{ width: `${100 - inputShare}%`, background: "var(--ok-text)" }} />
           </div>
           <div style={{ display: "flex", justifyContent: "space-between", fontSize: "11px", color: "var(--text-muted)", marginTop: "5px" }}>
             <span>Input ({inputShare}%)</span>
@@ -345,6 +348,7 @@ export function StudioMetricsPanel({
                 <button
                   key={act.action}
                   type="button"
+                  className="transition-all duration-150 hover:translate-x-0.5 hover:border-[var(--accent-border)]"
                   onClick={() => onFilterByAction(act.action)}
                   style={{
                     border: "1px solid var(--border-subtle)",
@@ -365,7 +369,7 @@ export function StudioMetricsPanel({
                     </span>
                   </div>
                   <div style={{ height: "5px", borderRadius: "9999px", background: "var(--bg-card)", overflow: "hidden" }}>
-                    <div style={{ width: `${barPct}%`, height: "100%", background: "var(--accent)" }} />
+                    <div className="animate-bar-grow" style={{ width: `${barPct}%`, height: "100%", background: "var(--accent)" }} />
                   </div>
                 </button>
               );

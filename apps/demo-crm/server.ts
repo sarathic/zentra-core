@@ -16,6 +16,7 @@ app.use((_req, res, next) => {
 const crmStore = createCrmStore();
 
 const ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const UNSAFE_HTML_RE = /(<\s*script\b|javascript:|on(?:error|load|click|mouseover)\s*=)/i;
 
@@ -102,12 +103,68 @@ app.post("/api/customers", (req, res) => {
   const name = parseSafeString(req.body.name, 120);
   const phone = parseSafeString(req.body.phone, 40);
   const billingCity = parseSafeString(req.body.billingCity, 80);
-  if (!name || !phone || !billingCity) {
-    res.status(400).json({ error: "Valid name, phone, and billingCity are required" });
+  const tier =
+    req.body.tier === undefined
+      ? "Growth"
+      : req.body.tier === "Enterprise" || req.body.tier === "Growth"
+        ? req.body.tier
+        : null;
+  if (!name || !phone || !billingCity || tier === null) {
+    res.status(400).json({ error: "Valid name, phone, billingCity, and tier are required" });
     return;
   }
-  const created = crmStore.addCustomer({ name, phone, billingCity });
+  const created = crmStore.addCustomer({ name, phone, billingCity, tier }, persona.hostUserId);
   res.status(201).json({ customer: created });
+});
+
+app.get("/api/customers/:id/brief", (req, res) => {
+  const persona = resolvePersona(req);
+  if (!persona.permissions.includes("customer.read")) {
+    res.status(403).json({ error: "Missing customer.read permission" });
+    return;
+  }
+  if (!ID_RE.test(req.params.id)) {
+    res.status(400).json({ error: "Invalid customer ID" });
+    return;
+  }
+  const brief = crmStore.getAccountBrief(req.params.id);
+  if (!brief) {
+    res.status(404).json({ error: "Customer not found" });
+    return;
+  }
+  res.json({ brief });
+});
+
+app.post("/api/customers/:id/notes", (req, res) => {
+  const persona = resolvePersona(req);
+  if (!persona.permissions.includes("customer.write")) {
+    res.status(403).json({ error: "Missing customer.write permission" });
+    return;
+  }
+  if (!ID_RE.test(req.params.id) || !isSafePlainObject(req.body)) {
+    res.status(400).json({ error: "Invalid customer ID or payload" });
+    return;
+  }
+  const text = parseSafeString(req.body.text, 500);
+  if (!text || text.length < 2) {
+    res.status(400).json({ error: "Note text (2–500 chars) is required" });
+    return;
+  }
+  const note = crmStore.addCustomerNote(req.params.id, text, persona.hostUserId);
+  if (!note) {
+    res.status(404).json({ error: "Customer not found" });
+    return;
+  }
+  res.status(201).json({ note });
+});
+
+app.get("/api/analytics", (req, res) => {
+  const persona = resolvePersona(req);
+  if (!persona.permissions.includes("customer.read") || !persona.permissions.includes("invoice.read")) {
+    res.status(403).json({ error: "Missing customer.read or invoice.read permission" });
+    return;
+  }
+  res.json({ analytics: crmStore.getAnalyticsSummary("all") });
 });
 
 app.patch("/api/customers/:id", (req, res) => {
@@ -175,6 +232,16 @@ app.post("/api/invoices/:id/remind", (req, res) => {
     return;
   }
   res.json({ invoice: updated });
+});
+
+app.post("/api/invoices/remind-overdue", (req, res) => {
+  const persona = resolvePersona(req);
+  if (!persona.permissions.includes("invoice.read")) {
+    res.status(403).json({ error: "Missing invoice.read permission" });
+    return;
+  }
+  const result = crmStore.remindAllOverdue(persona.hostUserId);
+  res.json(result);
 });
 
 app.get("/api/deals", (req, res) => {
@@ -249,11 +316,23 @@ app.patch("/api/deals/:id", (req, res) => {
         : null;
   const title = req.body.title === undefined ? undefined : parseSafeString(req.body.title, 160);
   const amountUsd = req.body.amountUsd === undefined ? undefined : parsePositiveNumber(req.body.amountUsd, 1, 100_000_000);
-  if (stage === null || title === null || amountUsd === null) {
+  const probabilityPct =
+    req.body.probabilityPct === undefined ? undefined : parsePositiveNumber(req.body.probabilityPct, 0, 100);
+  const expectedCloseDate =
+    req.body.expectedCloseDate === undefined
+      ? undefined
+      : typeof req.body.expectedCloseDate === "string" && ISO_DATE_RE.test(req.body.expectedCloseDate.trim())
+        ? req.body.expectedCloseDate.trim()
+        : null;
+  if (stage === null || title === null || amountUsd === null || probabilityPct === null || expectedCloseDate === null) {
     res.status(400).json({ error: "Invalid deal update fields" });
     return;
   }
-  const updated = crmStore.updateDeal(req.params.id, { stage, title, amountUsd }, persona.hostUserId);
+  const updated = crmStore.updateDeal(
+    req.params.id,
+    { stage, title, amountUsd, probabilityPct, expectedCloseDate },
+    persona.hostUserId,
+  );
   if (!updated) {
     res.status(404).json({ error: "Deal not found" });
     return;
@@ -314,6 +393,32 @@ app.post("/api/tickets/:id/resolve", (req, res) => {
   res.json({ ticket: updated });
 });
 
+app.post("/api/tickets/:id/escalate", (req, res) => {
+  const persona = resolvePersona(req);
+  if (!persona.permissions.includes("customer.write")) {
+    res.status(403).json({ error: "Missing customer.write permission" });
+    return;
+  }
+  if (!ID_RE.test(req.params.id)) {
+    res.status(400).json({ error: "Invalid ticket ID" });
+    return;
+  }
+  const reason =
+    isSafePlainObject(req.body) && req.body.reason !== undefined
+      ? parseSafeString(req.body.reason, 200)
+      : undefined;
+  if (reason === null) {
+    res.status(400).json({ error: "Invalid escalation reason" });
+    return;
+  }
+  const updated = crmStore.escalateTicket(req.params.id, reason, persona.hostUserId);
+  if (!updated) {
+    res.status(404).json({ error: "Ticket not found" });
+    return;
+  }
+  res.json({ ticket: updated });
+});
+
 app.patch("/api/tickets/:id", (req, res) => {
   const persona = resolvePersona(req);
   if (!persona.permissions.includes("customer.write")) {
@@ -346,6 +451,188 @@ app.patch("/api/tickets/:id", (req, res) => {
     return;
   }
   res.json({ ticket: updated });
+});
+
+app.get("/api/tasks", (req, res) => {
+  const persona = resolvePersona(req);
+  if (!persona.permissions.includes("customer.read")) {
+    res.status(403).json({ error: "Missing customer.read permission" });
+    return;
+  }
+  res.json({ tasks: crmStore.listTasks() });
+});
+
+app.post("/api/tasks", (req, res) => {
+  const persona = resolvePersona(req);
+  if (!persona.permissions.includes("customer.read")) {
+    res.status(403).json({ error: "Missing customer.read permission" });
+    return;
+  }
+  if (!isSafePlainObject(req.body)) {
+    res.status(400).json({ error: "Invalid request payload" });
+    return;
+  }
+  const customerId = typeof req.body.customerId === "string" && ID_RE.test(req.body.customerId) ? req.body.customerId : null;
+  const title = parseSafeString(req.body.title, 180);
+  const dueDate = typeof req.body.dueDate === "string" && ISO_DATE_RE.test(req.body.dueDate.trim()) ? req.body.dueDate.trim() : null;
+  const priority =
+    req.body.priority === undefined
+      ? "medium"
+      : req.body.priority === "low" || req.body.priority === "medium" || req.body.priority === "high"
+        ? req.body.priority
+        : null;
+  const linkedEntity =
+    req.body.linkedEntity === undefined ? undefined : parseSafeString(req.body.linkedEntity, 40);
+  if (!customerId || !title || title.length < 3 || !dueDate || !priority || linkedEntity === null) {
+    res.status(400).json({ error: "Valid customerId, title, dueDate (YYYY-MM-DD), and priority are required" });
+    return;
+  }
+  const created = crmStore.addTask({ customerId, title, dueDate, priority, linkedEntity }, persona.hostUserId);
+  if (!created) {
+    res.status(404).json({ error: "Customer not found" });
+    return;
+  }
+  res.status(201).json({ task: created });
+});
+
+app.post("/api/tasks/:id/complete", (req, res) => {
+  const persona = resolvePersona(req);
+  if (!persona.permissions.includes("customer.read")) {
+    res.status(403).json({ error: "Missing customer.read permission" });
+    return;
+  }
+  if (!ID_RE.test(req.params.id)) {
+    res.status(400).json({ error: "Invalid task ID" });
+    return;
+  }
+  const updated = crmStore.completeTask(req.params.id, persona.hostUserId);
+  if (!updated) {
+    res.status(404).json({ error: "Task not found" });
+    return;
+  }
+  res.json({ task: updated });
+});
+
+app.post("/api/tasks/:id/reopen", (req, res) => {
+  const persona = resolvePersona(req);
+  if (!persona.permissions.includes("customer.read")) {
+    res.status(403).json({ error: "Missing customer.read permission" });
+    return;
+  }
+  if (!ID_RE.test(req.params.id)) {
+    res.status(400).json({ error: "Invalid task ID" });
+    return;
+  }
+  const updated = crmStore.reopenTask(req.params.id, persona.hostUserId);
+  if (!updated) {
+    res.status(404).json({ error: "Task not found" });
+    return;
+  }
+  res.json({ task: updated });
+});
+
+app.get("/api/quotes", (req, res) => {
+  const persona = resolvePersona(req);
+  if (!persona.permissions.includes("customer.read")) {
+    res.status(403).json({ error: "Missing customer.read permission" });
+    return;
+  }
+  res.json({ quotes: crmStore.listQuotes() });
+});
+
+app.post("/api/quotes", (req, res) => {
+  const persona = resolvePersona(req);
+  if (!persona.permissions.includes("customer.write")) {
+    res.status(403).json({ error: "Missing customer.write permission" });
+    return;
+  }
+  if (!isSafePlainObject(req.body)) {
+    res.status(400).json({ error: "Invalid request payload" });
+    return;
+  }
+  const customerId = typeof req.body.customerId === "string" && ID_RE.test(req.body.customerId) ? req.body.customerId : null;
+  const title = parseSafeString(req.body.title, 160);
+  const amountUsd = parsePositiveNumber(req.body.amountUsd, 100, 100_000_000);
+  const discountPct = req.body.discountPct === undefined ? 0 : parsePositiveNumber(req.body.discountPct, 0, 50);
+  const validUntil =
+    req.body.validUntil === undefined
+      ? undefined
+      : typeof req.body.validUntil === "string" && ISO_DATE_RE.test(req.body.validUntil.trim())
+        ? req.body.validUntil.trim()
+        : null;
+  if (!customerId || !title || title.length < 3 || amountUsd === null || discountPct === null || validUntil === null) {
+    res.status(400).json({ error: "Valid customerId, title, amountUsd, and discountPct (0–50) are required" });
+    return;
+  }
+  const created = crmStore.createQuote({ customerId, title, amountUsd, discountPct, validUntil }, persona.hostUserId);
+  if (!created) {
+    res.status(404).json({ error: "Customer not found" });
+    return;
+  }
+  res.status(201).json({ quote: created });
+});
+
+app.post("/api/quotes/:id/send", (req, res) => {
+  const persona = resolvePersona(req);
+  if (!persona.permissions.includes("customer.write")) {
+    res.status(403).json({ error: "Missing customer.write permission" });
+    return;
+  }
+  if (!ID_RE.test(req.params.id)) {
+    res.status(400).json({ error: "Invalid quote ID" });
+    return;
+  }
+  const updated = crmStore.sendQuote(req.params.id, persona.hostUserId);
+  if (!updated) {
+    res.status(404).json({ error: "Quote not found" });
+    return;
+  }
+  res.json({ quote: updated });
+});
+
+app.post("/api/quotes/:id/accept", (req, res) => {
+  const persona = resolvePersona(req);
+  if (!persona.permissions.includes("customer.write")) {
+    res.status(403).json({ error: "Missing customer.write permission" });
+    return;
+  }
+  if (!ID_RE.test(req.params.id)) {
+    res.status(400).json({ error: "Invalid quote ID" });
+    return;
+  }
+  const updated = crmStore.acceptQuote(req.params.id, persona.hostUserId);
+  if (!updated) {
+    res.status(404).json({ error: "Quote not found" });
+    return;
+  }
+  res.json({ quote: updated });
+});
+
+app.post("/api/quotes/:id/convert-invoice", (req, res) => {
+  const persona = resolvePersona(req);
+  if (!persona.permissions.includes("billing.admin")) {
+    res.status(403).json({ error: "Missing billing.admin permission" });
+    return;
+  }
+  if (!ID_RE.test(req.params.id)) {
+    res.status(400).json({ error: "Invalid quote ID" });
+    return;
+  }
+  const converted = crmStore.convertQuoteToInvoice(req.params.id, persona.hostUserId);
+  if (!converted) {
+    res.status(404).json({ error: "Quote not found" });
+    return;
+  }
+  res.json(converted);
+});
+
+app.get("/api/forecast", (req, res) => {
+  const persona = resolvePersona(req);
+  if (!persona.permissions.includes("customer.read")) {
+    res.status(403).json({ error: "Missing customer.read permission" });
+    return;
+  }
+  res.json({ forecast: crmStore.getRevenueForecast() });
 });
 
 app.post("/api/mock/seed", (req, res) => {
@@ -439,6 +726,6 @@ app.post("/api/zentra-connector/execute", (req, res) => {
 });
 
 const port = Number(process.env.CRM_SERVER_PORT ?? 5174);
-app.listen(port, () => {
-  console.log(`Acme CRM host server listening on http://localhost:${port}`);
+app.listen(port, "0.0.0.0", () => {
+  console.log(`Acme CRM host server listening on http://0.0.0.0:${port}`);
 });

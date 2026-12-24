@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Zentra, type ZentraClient } from "@zentra/sdk";
 import { HRMS_MODULES } from "./hrms-manifest.js";
+import { SettingsMenu } from "./SettingsMenu.js";
 import "./styles.css";
 
 type HrmsRoute = "/" | "/attendance" | "/leave" | "/directory" | "/expenses";
@@ -148,12 +149,16 @@ export function App() {
     void loadData();
   }, [loadData]);
 
+  const lanHost = typeof window !== "undefined" ? window.location.hostname : "localhost";
+  const marketingUrl = import.meta.env.VITE_ZENTRA_MARKETING_URL ?? `http://${lanHost}:3200`;
+  const studioUrl = import.meta.env.VITE_ZENTRA_STUDIO_URL ?? `http://${lanHost}:3100`;
+
   useEffect(() => {
     const client = Zentra.init({
       appKey: "acme-hrms",
       environment: "development",
       publicKey: import.meta.env.VITE_ZENTRA_PUBLIC_KEY ?? "pk_dev_acme_hrms_demo",
-      apiBaseUrl: import.meta.env.VITE_ZENTRA_API_URL ?? "http://localhost:4000",
+      apiBaseUrl: import.meta.env.VITE_ZENTRA_API_URL ?? `http://${lanHost}:4100`,
       title: "Acme HRMS Assistant",
       welcomeMessage:
         "Ask where HR tools live, view your personal attendance, submit leave, or approve team requests.",
@@ -168,7 +173,7 @@ export function App() {
         "Approve expense exp-2",
         "Reject leave request lr-2",
       ],
-      theme: { mode: themeMode, accentColor: "#0f766e", accentTextColor: "#ffffff" },
+      theme: { mode: themeMode, accentColor: "#ec166e", accentTextColor: "#ffffff" },
       onActionExecuted: () => {
         void loadData();
       },
@@ -399,7 +404,7 @@ export function App() {
     <div className="hrms-shell">
       <div className="hrms-mobile-bar">
         <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-          <div style={{ width: "26px", height: "26px", borderRadius: "7px", background: "var(--hrms-accent)", color: "#ffffff", display: "grid", placeItems: "center", fontWeight: 800, fontSize: "13px" }}>H</div>
+          <img src="/favicon.svg" alt="" width={26} height={26} style={{ borderRadius: "7px", display: "block" }} />
           <span style={{ fontWeight: 600, fontSize: "14px", color: "var(--hrms-text)" }}>Acme HRMS</span>
         </div>
         <button type="button" className="hrms-btn-ghost" onClick={() => setMobileNavOpen((v) => !v)}>
@@ -409,10 +414,10 @@ export function App() {
 
       <aside className={`hrms-sidebar ${mobileNavOpen ? "open" : ""}`}>
         <div style={{ display: "flex", alignItems: "center", gap: "10px", padding: "4px 6px 14px", borderBottom: "1px solid var(--hrms-border)" }}>
-          <div style={{ width: "30px", height: "30px", borderRadius: "9px", background: "var(--hrms-accent)", color: "#ffffff", display: "grid", placeItems: "center", fontWeight: 800, fontSize: "15px" }}>H</div>
+          <img src="/favicon.svg" alt="ZENTRA" width={30} height={30} style={{ borderRadius: "8px", display: "block", flexShrink: 0 }} />
           <div>
             <div style={{ fontWeight: 600, fontSize: "14px", color: "var(--hrms-text)", letterSpacing: "-0.02em" }}>Acme HRMS</div>
-            <div style={{ fontSize: "11px", color: "var(--hrms-muted)" }}>People Operations</div>
+            <div style={{ fontSize: "11px", color: "var(--hrms-muted)" }}>Powered by ZENTRA</div>
           </div>
         </div>
 
@@ -469,18 +474,12 @@ export function App() {
           </div>
 
           <div style={{ display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
-            <div className="hrms-theme-switch" role="group" aria-label="Theme preference">
-              {(["light", "dark", "system"] as const).map((mode) => (
-                <button
-                  key={mode}
-                  type="button"
-                  onClick={() => setThemeMode(mode)}
-                  className={`hrms-theme-btn ${themeMode === mode ? "active" : ""}`}
-                >
-                  {mode[0]!.toUpperCase() + mode.slice(1)}
-                </button>
-              ))}
-            </div>
+            <SettingsMenu
+              themeMode={themeMode}
+              onThemeMode={setThemeMode}
+              privacyHref={`${marketingUrl}/privacy`}
+              termsHref={`${marketingUrl}/terms`}
+            />
 
             <label style={{ fontSize: "13px", color: "var(--hrms-secondary)", fontWeight: 500, display: "flex", alignItems: "center", gap: "8px" }}>
               Role:{" "}
@@ -498,48 +497,51 @@ export function App() {
         </header>
 
         <div className="hrms-content">
-          <section style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(185px, 1fr))", gap: "12px", marginBottom: "20px" }}>
-            <div className="hrms-card">
+          <section className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 mb-5">
+            <div className="hrms-card hrms-card-interactive animate-fade-up">
               <div style={kpiLabel}>Days Present ({latestAttendance?.month ?? "2026-12"})</div>
               <div style={kpiValue}>{latestAttendance?.daysPresent ?? 0}</div>
             </div>
-            <div className="hrms-card">
+            <div className="hrms-card hrms-card-interactive animate-fade-up [animation-delay:40ms]">
               <div style={kpiLabel}>Days Absent</div>
               <div style={kpiValue}>{latestAttendance?.daysAbsent ?? 0}</div>
             </div>
-            <div className="hrms-card">
+            <div className="hrms-card hrms-card-interactive animate-fade-up [animation-delay:80ms]">
               <div style={kpiLabel}>Pending Leave Requests</div>
               <div style={{ ...kpiValue, color: "var(--hrms-warn-text)" }}>{pendingLeaveCount}</div>
             </div>
-            <div className="hrms-card">
+            <div className="hrms-card hrms-card-interactive animate-fade-up [animation-delay:120ms]">
               <div style={kpiLabel}>PTO Balance</div>
               <div style={{ ...kpiValue, color: "var(--hrms-accent-ink)" }}>{selfProfile?.ptoRemainingDays ?? 12}d</div>
             </div>
-            <div className="hrms-card">
-              <div style={kpiLabel}>Access Scope</div>
+            <div className="hrms-card hrms-card-interactive animate-fade-up [animation-delay:160ms]">
+              <div style={kpiLabel} className="flex items-center gap-1.5">
+                <span className="inline-block size-2 rounded-full bg-emerald-500 animate-pulse" aria-hidden="true" />
+                Access Scope
+              </div>
               <div style={{ ...kpiValue, fontSize: "17px" }}>{persona === "manager" ? "Team Manager" : "Self-Service"}</div>
             </div>
           </section>
 
           {feedback && (
-            <div style={{ marginBottom: "16px", padding: "10px 14px", borderRadius: "10px", background: "var(--hrms-accent-soft)", border: "1px solid var(--hrms-accent-border)", color: "var(--hrms-accent-ink)", fontSize: "13px", fontWeight: 500, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <div className="animate-scale-in mb-4 px-3.5 py-2.5 rounded-[10px] bg-[var(--hrms-accent-soft)] border border-[var(--hrms-accent-border)] text-[var(--hrms-accent-ink)] text-[13px] font-medium flex justify-between items-center">
               <span>{feedback}</span>
               <button type="button" onClick={() => setFeedback(null)} style={{ background: "transparent", border: "none", color: "inherit", cursor: "pointer", fontSize: "15px" }}>×</button>
             </div>
           )}
 
-          <main data-testid="hrms-view" className="hrms-card" style={{ padding: "22px" }}>
+          <main key={route} data-testid="hrms-view" className="hrms-card animate-fade-up" style={{ padding: "22px" }}>
             {route === "/" && (
               <div>
                 <h2 style={{ marginTop: 0, fontSize: "17px", color: "var(--hrms-text)", letterSpacing: "-0.015em" }}>Welcome to Acme HRMS</h2>
                 <p style={{ color: "var(--hrms-secondary)", fontSize: "14px", lineHeight: 1.6 }}>
-                  Open the <strong style={{ color: "var(--hrms-accent-ink)" }}>ZENTRA</strong> assistant (`Alt+Z`) to test user-scoped reads and role-gated approvals:
+                  Open the <strong style={{ color: "var(--hrms-accent-ink)" }}>ZENTRA</strong> assistant to try personalized lookups and role-based approvals:
                 </p>
                 <ul style={{ fontSize: "13.5px", lineHeight: 1.85, color: "var(--hrms-secondary)" }}>
                   <li><strong>Navigation:</strong> <code>&quot;Where is attendance?&quot;</code> or <code>&quot;Open team directory&quot;</code></li>
-                  <li><strong>User-Scoped R0 Read:</strong> <code>&quot;Show my attendance&quot;</code> or <code>&quot;Find employees in Engineering&quot;</code></li>
-                  <li><strong>R1 Write:</strong> <code>&quot;Submit leave for holiday&quot;</code> or <code>&quot;Submit expense $180 for client travel&quot;</code></li>
-                  <li><strong>R2 Permission-Gated Write:</strong> <code>&quot;Approve leave request lr-1&quot;</code> or <code>&quot;Reject leave request lr-2&quot;</code> (denied as Employee; confirmation card + update as Manager)</li>
+                  <li><strong>Personal Lookup:</strong> <code>&quot;Show my attendance&quot;</code> or <code>&quot;Find employees in Engineering&quot;</code></li>
+                  <li><strong>Self-Service Action:</strong> <code>&quot;Submit leave for holiday&quot;</code> or <code>&quot;Submit expense $180 for client travel&quot;</code></li>
+                  <li><strong>Manager Approval:</strong> <code>&quot;Approve leave request lr-1&quot;</code> or <code>&quot;Reject leave request lr-2&quot;</code> (requires Manager role &amp; confirmation)</li>
                 </ul>
 
                 <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginTop: "14px" }}>
@@ -894,6 +896,43 @@ export function App() {
             </div>
           )}
           </main>
+
+          <footer
+            style={{
+              marginTop: "32px",
+              paddingTop: "16px",
+              borderTop: "1px solid var(--hrms-border)",
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: "10px",
+              fontSize: "12px",
+              color: "var(--hrms-muted)",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+              <strong style={{ color: "var(--hrms-text)", fontWeight: 600 }}>Acme HRMS</strong>
+              <span>·</span>
+              <span>Powered by ZENTRA (Swizzle Innovations)</span>
+              <span>·</span>
+              <span>Active Role: {persona === "manager" ? "Manager (Approver)" : "Employee (Self-Service)"}</span>
+            </div>
+            <div style={{ display: "flex", gap: "14px", flexWrap: "wrap" }}>
+              <a href={studioUrl} target="_blank" rel="noreferrer" style={{ color: "var(--hrms-accent-ink)", textDecoration: "none" }}>
+                Admin Studio
+              </a>
+              <a href={`${marketingUrl}/privacy`} target="_blank" rel="noreferrer" style={{ color: "var(--hrms-secondary)", textDecoration: "none" }}>
+                Privacy
+              </a>
+              <a href={`${marketingUrl}/terms`} target="_blank" rel="noreferrer" style={{ color: "var(--hrms-secondary)", textDecoration: "none" }}>
+                Terms
+              </a>
+              <a href={`${marketingUrl}#contact`} target="_blank" rel="noreferrer" style={{ color: "var(--hrms-secondary)", textDecoration: "none" }}>
+                Contact
+              </a>
+            </div>
+          </footer>
         </div>
       </div>
     </div>

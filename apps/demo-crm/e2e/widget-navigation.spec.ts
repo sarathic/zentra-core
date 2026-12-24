@@ -179,4 +179,45 @@ test.describe("Week 2 Proof Milestone — Widget Q&A and Navigation", () => {
     await widget.getByRole("button", { name: "Helpful", exact: true }).click();
     await expect.poll(() => feedbackSubmitted).toBe(true);
   });
+
+  test("opens Customer 360 account brief drawer and toggles Pipeline Board/Table views", async ({
+    page,
+  }) => {
+    await page.goto("/customers");
+    await expect(page.getByTestId("crm-view")).toContainText("Customer Directory");
+
+    await page.getByRole("button", { name: "Acme Corp" }).click();
+    const drawer = page.getByRole("dialog", { name: "Customer 360 Account Brief" });
+    await expect(drawer).toBeVisible();
+    await expect(drawer).toContainText("Overdue: $5,150");
+    await expect(drawer).toContainText("Linked Deals");
+    await drawer.getByRole("button", { name: "Close" }).click();
+    await expect(drawer).toBeHidden();
+
+    await page.getByRole("button", { name: "Sales Pipeline" }).click();
+    await expect(page).toHaveURL(/\/deals$/);
+    await expect(page.getByText("Enterprise Renewal FY27")).toBeVisible();
+    await page.getByRole("button", { name: "Table" }).click();
+    await expect(page.getByRole("columnheader", { name: "Stage" })).toBeVisible();
+  });
+
+  test("navigates to Follow-Up Tasks, Quotes & Proposals, and opens Command Palette", async ({
+    page,
+  }) => {
+    await page.goto("/");
+
+    await page.getByRole("button", { name: "Open Command Palette" }).click();
+    const palette = page.getByRole("dialog", { name: "CRM Command Palette" });
+    await expect(palette).toBeVisible();
+    await palette.getByRole("button", { name: /Go to Follow-Up Tasks/i }).click();
+
+    await expect(page).toHaveURL(/\/tasks$/);
+    await expect(page.getByTestId("crm-view")).toContainText("Follow-Up Tasks");
+    await expect(page.getByText("TSK-501")).toBeVisible();
+
+    await page.getByRole("button", { name: "Quotes & Proposals" }).click();
+    await expect(page).toHaveURL(/\/quotes$/);
+    await expect(page.getByTestId("crm-view")).toContainText("Quotes & Proposals");
+    await expect(page.getByText("QUO-401")).toBeVisible();
+  });
 });

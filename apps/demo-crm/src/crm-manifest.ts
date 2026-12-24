@@ -4,8 +4,8 @@ export const CRM_MODULES: ModuleManifest[] = [
   {
     key: "customers",
     name: "Customers",
-    description: "Search and manage customer records and billing addresses",
-    glossaryTerms: ["account", "client", "billing address"],
+    description: "Search and manage customer records, 360-degree briefs, notes, and billing addresses",
+    glossaryTerms: ["account", "client", "billing address", "brief", "360", "health", "notes"],
     routes: [
       {
         key: "customer-list",
@@ -14,13 +14,20 @@ export const CRM_MODULES: ModuleManifest[] = [
         description: "Browse and update customer accounts",
         requiredPermissions: ["customer.read"],
       },
+      {
+        key: "task-list",
+        path: "/tasks",
+        label: "Follow-Up Tasks",
+        description: "Track and complete customer follow-up tasks and reminders",
+        requiredPermissions: ["customer.read"],
+      },
     ],
   },
   {
     key: "invoices",
     name: "Invoices",
-    description: "Track open, paid, and overdue customer invoices",
-    glossaryTerms: ["billing", "overdue", "payments"],
+    description: "Track open, paid, and overdue customer invoices and dunning reminders",
+    glossaryTerms: ["billing", "overdue", "payments", "dunning", "reminder"],
     routes: [
       {
         key: "invoice-list",
@@ -42,6 +49,13 @@ export const CRM_MODULES: ModuleManifest[] = [
         path: "/deals",
         label: "Sales Pipeline",
         description: "Manage active CRM deals and stage progression",
+        requiredPermissions: ["customer.read"],
+      },
+      {
+        key: "quote-list",
+        path: "/quotes",
+        label: "Quotes & Proposals",
+        description: "Create commercial quotes and convert accepted quotes into invoices",
         requiredPermissions: ["customer.read"],
       },
     ],

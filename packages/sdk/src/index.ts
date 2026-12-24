@@ -35,6 +35,7 @@ export interface ZentraInitConfig {
   title?: string;
   welcomeMessage?: string;
   suggestedPrompts?: string[];
+  quickCommands?: WidgetQuickCommand[];
   onActionExecuted?: (event: { status: string; data?: unknown }) => void;
   fetchImpl?: typeof fetch;
 }
@@ -427,6 +428,7 @@ export class ZentraClient {
       })),
     );
     el.quickCommands = [
+      ...(this.config.quickCommands ?? []),
       ...routeCommands,
       { command: "/clear", label: "Start a fresh conversation", action: "reset" },
     ];

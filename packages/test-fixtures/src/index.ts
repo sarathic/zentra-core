@@ -31,6 +31,13 @@ export const DEMO_CRM_MANIFEST: ApplicationManifest = validateAndNormalizeManife
           description: "Browse and update customer accounts",
           requiredPermissions: ["customer.read"],
         },
+        {
+          key: "task-list",
+          path: "/tasks",
+          label: "Follow-Up Tasks",
+          description: "Track and complete customer follow-up tasks",
+          requiredPermissions: ["customer.read"],
+        },
       ],
     },
     {
@@ -59,6 +66,13 @@ export const DEMO_CRM_MANIFEST: ApplicationManifest = validateAndNormalizeManife
           path: "/deals",
           label: "Sales Pipeline",
           description: "Manage active CRM deals and stage progression",
+          requiredPermissions: ["customer.read"],
+        },
+        {
+          key: "quote-list",
+          path: "/quotes",
+          label: "Quotes & Proposals",
+          description: "Create commercial quotes and convert accepted quotes into invoices",
           requiredPermissions: ["customer.read"],
         },
       ],
